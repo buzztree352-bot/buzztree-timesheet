@@ -96,7 +96,7 @@ function paintProgress(done,total,label){
 function receiptProgress(){
  /* Same rule as the receipts list: salaried, or anyone with worked, PH, sick or funeral days this run. */
  const sig=state()._sig||{};let done=0,tot=0;
- people().forEach(e=>{const c=countsOf(e);if(!c)return;if(e.fx||c.W>0||c.PH>0||c.S>0||c.F>0){tot++;if(sig[e.c])done++}});
+ people().forEach(e=>{const c=countsOf(e);if(!c)return;if(typeof receiptEligible==="function"?receiptEligible(e):(e.fx||c.W>0||c.PH>0||c.S>0||c.F>0)){tot++;if(sig[e.c])done++}});
  return[done,tot];
 }
 function paintTabs(){
@@ -170,7 +170,7 @@ function renderOverview(host){
   +'<li><b class="pw-step-t">Attendance</b>'+att
   +(mism?'<p class="pw-warn">'+mism+' paper tall'+(mism===1?"y does":"ies do")+' not match the worked days.</p>':"")
   +'<p>Standby days entered for '+sbn+' of '+standbyListed()+' people on the standby list.</p>'
-  +'<p class="pw-fine">Reviewed only means the card’s done box is ticked. It does not mean paid or approved. Days showing the default W are not proof that attendance was captured: check them against the paper timesheets.</p>'
+  +'<p class="pw-fine">Reviewed only means the card’s done box is ticked. It does not mean paid or approved. A ? means attendance is unrecorded and is never counted as worked. Check the paper timesheets, record every scheduled day and review each employee before export.</p>'
   +'<div class="pw-ov-actions">'+(total?goButton(firstOpen||"@att",firstOpen?"Open "+firstOpen:"Open attendance"):"")+goButton(SB,"Open standby",true)+'</div></li>'
   +'<li><b class="pw-step-t">Adjustments</b><p>Enter this run’s planned loan, fuel and other deductions. Deductions are entered for '+dn+' employee'+(dn===1?"":"s")+' so far. Record actual loan advances and repayments in the ledger.</p>'
   +'<div class="pw-ov-actions">'+goButton(DED,"Open deductions")+goButton(LED,"Open ledger",true)+'</div></li>'

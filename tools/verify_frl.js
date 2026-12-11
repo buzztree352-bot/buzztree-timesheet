@@ -13,7 +13,7 @@ function grab(name) {
   for (; k < html.length; k++) { if (html[k] === "{") depth++; else if (html[k] === "}" && --depth === 0) break; }
   return html.slice(i, k + 1);
 }
-const src = ["const CY", "const FRL_MAX", "function frlPaid", "function emp", "function dayVal", "function pHrs",
+const src = ["const CY", "const FRL_MAX", "function frlPaid", "function emp", "const EXPLICIT_DAY", "function employmentBounds", "function dayVal", "function pHrs",
              "function payHrs", "function counts", "function docKinds"].map(grab).join(";" + NL);
 
 // a 10-day grid: Mon-Sat worked days + a Sunday
@@ -22,7 +22,7 @@ for (let i = 7; i <= 16; i++) {
   const d = "2026-09-" + String(i).padStart(2, "0"), sun = i === 13;
   days.push({ d, w: sun ? "Su" : "Xx", lbl: i + " Sep", def: sun ? "SUN" : "W", lock: sun, why: "" });
 }
-const make = new Function("DATA", "st", src + ";return {frlPaid,counts,docKinds,emp,CY};");
+const make = new Function("DATA", "st", "const window={};"+src + ";return {frlPaid,counts,docKinds,emp,CY};");
 let bad = 0;
 const ok = (c, m) => { console.log((c ? "  PASS " : "  FAIL ") + m); if (!c) bad++; };
 
@@ -30,7 +30,7 @@ console.log("A. F is reachable by tapping");
 ok(make({ days }, {}).CY.join(",") === "W,A,S,L,F", "tap cycle = " + make({ days }, {}).CY.join(" -> "));
 
 console.log("B. 6 funeral days away, nothing set by the office -> 3 paid (BCEA yearly max), 3 unpaid");
-const st1 = { X1: { d: { "2026-09-07": "F", "2026-09-08": "F", "2026-09-09": "F", "2026-09-10": "F", "2026-09-11": "F", "2026-09-12": "F" }, tally: "", note: "", done: false } };
+const st1 = { X1: { d: { "2026-09-07": "F", "2026-09-08": "F", "2026-09-09": "F", "2026-09-10": "F", "2026-09-11": "F", "2026-09-12": "F", "2026-09-14":"W", "2026-09-15":"W", "2026-09-16":"W" }, tally: "", note: "", done: false } };
 const T1 = make({ days }, st1), e1 = { c: "X1" }, c1 = T1.counts(e1);
 ok(c1.F === 6 && c1.W === 3, "counts: F " + c1.F + ", W " + c1.W + "   (9 working days - 6 away)");
 ok(T1.frlPaid(e1) === 3, "paid FRL = " + T1.frlPaid(e1));

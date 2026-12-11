@@ -108,12 +108,15 @@ function selectedPeople(code,test){
  if(test){const pair=PAYPRINTCORE.pair(ps)[0];ps=pair?pair.front.filter(Boolean):[]}
  return{s,ps};
 }
-function generate(code,test){if(window.EmploymentReview)return EmploymentReview.guard(()=>generateChecked(code,test));return generateChecked(code,test)}
+function generate(code,test){const codes=selectedPeople(code,test).ps.map(p=>p.code);if(!codes.length)return;
+ if(typeof officialPayroll==="function")return officialPayroll(()=>generateChecked(code,test),codes);
+ if(window.EmploymentReview)return EmploymentReview.guard(()=>generateChecked(code,test));return generateChecked(code,test)}
 async function generateChecked(code,test){
  if(busy)return;
- const{s,ps}=selectedPeople(code,test);if(!ps.length)return;const startScope=scope,startGeneration=generation,stamp=digest(s);busy=true;message="Building printable PDF…";paint();
+ const{s,ps}=selectedPeople(code,test);if(!ps.length)return;const payroll=typeof payrollToken==="function"?payrollToken():null;const startScope=scope,startGeneration=generation,stamp=digest(s);busy=true;message="Building printable PDF…";paint();
  try{
   const result=await PAYPRINTPDF.build(ps,s.run,company,(n,total)=>{const el=container?.querySelector("#ppMessage");if(el)el.textContent="Building sheet "+n+" of "+total});
+  if(payroll)await confirmPayrollVersion(payroll,false);
   if(scope!==startScope||generation!==startGeneration||digest(current())!==stamp)throw Error("The run changed while building. Please rebuild using the current attendance.");
   const tag=(s.run.label||s.run.end).replace(/[^a-z0-9-]/gi,"_"),name=tag+"_"+(code||team||"All_teams").replace(/\s/g,"_")+(test?"_TEST":"")+"_SLIP_CALENDAR_2UP";
   download(result.bytes,name+".pdf","application/pdf");
@@ -132,7 +135,7 @@ function report(){
  for(const p of s.people){const a=assess(p,s.run);lines.push([p.code,p.name,a.slip?.name||(a.slip?.nameCandidates||[]).join(" / "),a.slip?PAYPRINTCORE.compareNames(p.name,a.slip.name,a.slip.nameCandidates).reason:"Awaiting PDF",p.team,a.state,a.details,a.slip?.source.name||"",a.slip?a.slip.index+1:""].map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(","))}
  download("\ufeff"+lines.join("\r\n"),(s.run.label||"Run").replace(/\s/g,"_")+"_Payslip_Match_Report.csv","text/csv;charset=utf-8");
 }
-window.PAYPRINTUI={render(el,getSnapshot){
+window.PAYPRINTUI={attendanceSafe:true,render(el,getSnapshot){
  container=el;snapshot=getSnapshot;const s=current(),key=s.user+"|"+s.run.id;
  if(scope!==key){reset();scope=key}paint();
 },clear(){reset();scope="";container=null}};
