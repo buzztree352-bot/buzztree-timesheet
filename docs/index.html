@@ -86,7 +86,10 @@ footer{position:fixed;bottom:0;left:0;right:0;background:#0f2537;color:#9fb6c6;f
 .sregt img{height:42px;display:block}
 .sregh{background:#0f2537;color:#fff;border-radius:10px;padding:12px 16px;margin:8px 0}
 .sregh h2{font-size:15px}.sregh div{font-size:11.5px;color:#c7d8e4;margin-top:3px}
-@media print{header,nav,footer,.tools,.banner,.leg,.noprint{display:none!important}
+.cell.unknown,.leg .unknown{background:#fff3cd;color:#684300;border:1px dashed #9e6700}
+.cell.salary-default{background:#edf2f7;color:#475569}
+@media print{body:not(.approved-phil-print) .phil-payroll-output{display:none!important}
+ header,nav,footer,.tools,.banner,.leg,.noprint{display:none!important}
  .sregt tr{page-break-inside:avoid}.sregt th{-webkit-print-color-adjust:exact;print-color-adjust:exact}
  .sregh{border-radius:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
  body{background:#fff;padding-bottom:0}main{max-width:none}
@@ -107,16 +110,16 @@ footer{position:fixed;bottom:0;left:0;right:0;background:#0f2537;color:#9fb6c6;f
 <script src="emp-core.js"></script>
 <script src="employees.js"></script>
 <script src="bulk-core.js"></script>
-<script src="bulk-attendance.js"></script>
+<script src="bulk-attendance.js?v=att1"></script>
 <script src="run-holidays.js"></script>
-<script src="payroll-workspace.js"></script>
+<script src="payroll-workspace.js?v=att1"></script>
 <script src="roster-recovery.js"></script>
-<script src="employment-review.js"></script>
+<script src="employment-review.js?v=att1"></script>
 <link rel="stylesheet" href="payroll-workspace.css">
 <link rel="stylesheet" href="payroll-status.css">
 <script src="payprint-core.js"></script>
 <script src="payprint-pdf.js"></script>
-<script src="payprint.js"></script>
+<script src="payprint.js?v=att1"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0f2537">
 </head>
@@ -152,10 +155,10 @@ footer{position:fixed;bottom:0;left:0;right:0;background:#0f2537;color:#9fb6c6;f
 <nav id="tabs" aria-label="Payroll sections"></nav>
 <main>
   <div class="leg">
-    <span class="W">W worked</span><span class="A">A absent (no pay)</span><span class="S">S sick</span><span class="L">L leave</span>
+    <span class="unknown">? unrecorded</span><span class="W">W worked</span><span class="A">A absent (no pay)</span><span class="S">S sick</span><span class="L">L leave</span>
     <span class="R">R rain (no pay)</span><span class="PH">PH pub. holiday (paid)</span><span class="PHW">PHW holiday WORKED</span><span class="P" style="padding:2px 8px;border-radius:4px;font-weight:700">P partial hrs (min 4h)</span><span class="F">F funeral / family resp. (3 paid days a year)</span><span class="PW">off / payweekend</span>
   </div>
-  <div style="font-size:12px;color:var(--mut)">Tap a day to cycle W → A → S → L → F (funeral / family responsibility). Tap a public-holiday day to toggle PH ↔ PHW. Right-click any day to select PH or PHW. Grey days are fixed — tick “unlock fixed days” to override. Check the save indicators above before leaving. Export after reviewing the team.</div>
+  <div style="font-size:12px;color:var(--mut)">? means unrecorded; it is never counted as worked. Check the source record first. Tap a day to cycle W → A → S → L → F (funeral / family responsibility). Tap a public-holiday day to toggle PH ↔ PHW. Right-click any day to select PH or PHW. Grey days are fixed — tick “unlock fixed days” to override. Check the save indicators above before leaving. Export after reviewing the team.</div>
   <div id="appNotice" role="status" aria-live="polite"></div>
   <div id="list"></div>
 </main>
@@ -605,7 +608,8 @@ function runPanel(){
   const s=document.getElementById("rsS").value,e=document.getElementById("rsE").value,pd=document.getElementById("rsP").value;
   if(!s||!e||!pd){alert("Pick the start, end and pay day.");return}
   if(!SETUP.days.length){alert("Press Generate days first, then set any holidays or no-pay days.");return}
-  const np={id:mkId(e),label:mkLabel(e),start:s,end:e,payday:pd,days:SETUP.days,by:fbUser.email,at:new Date().toISOString()};
+  if(SETUP.days[0].d!==s||SETUP.days.at(-1).d!==e){alert("Dates changed. Press Generate days again and check holiday and no-pay settings before saving.");return}
+   const np={id:mkId(e),label:mkLabel(e),start:s,end:e,payday:pd,days:SETUP.days,by:fbUser.email,at:new Date().toISOString()};
   const clash=PERIODS.filter(x=>x.id===np.id)[0];
   if(clash&&!confirm("A run called \""+np.label+"\" already exists ("+dmy(clash.start)+" \u2192 "+dmy(clash.end)+").\n\nOverwrite its dates and day grid? Entries already captured are kept."))return;
   const wd=SETUP.days.filter(x=>x.def==="W").length;
@@ -629,7 +633,92 @@ let st={};try{st=JSON.parse(localStorage.getItem(KEY)||"{}")}catch(e){st={}}
 let cur="__OVERVIEW__";try{cur=localStorage.getItem(KEY+"-tab")||"__OVERVIEW__"}catch(e){}
 const $=s=>document.querySelector(s);
 function emp(c){if(c&&c[0]==="_")c="_x";if(!st[c])st[c]={d:{},tally:"",note:"",done:false};return st[c]}
-function dayVal(e,d){const s=emp(e.c);if(s.d[d.d])return s.d[d.d];if(e.nopay&&!d.lock&&(d.def==="W"||d.def==="PH"))return"A";return d.def}
+const EXPLICIT_DAY=new Set(["W","A","S","L","F","R","NW","PW","SUN","PH","PHW"]);
+function employmentBounds(e){
+ const m=(window.EMPUI?EMPUI._state.list:[]).filter(x=>x.code===e.c||(x.aliases||[]).includes(e.c));
+ const clean=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)?x:"";
+ const start=clean(e.start)||clean(m.length===1?m[0].start:null),end=clean(e.end)||clean(m.length===1?m[0].end:null);
+ return start&&end&&end<start?{start:"",end:""}:{start,end};
+}
+function dayVal(e,d){const recorded=emp(e.c).d[d.d];if(EXPLICIT_DAY.has(recorded))return recorded;
+ if(e.nopay&&!d.lock&&(d.def==="W"||d.def==="PH"))return"A";
+ if(d.def!=="W")return d.def;
+ if(e.fx)return"-";
+ const {start,end}=employmentBounds(e);
+ return (start&&d.d<start)||(end&&d.d>end)?"NE":"?";
+}
+function isUnrecorded(e,d){return dayVal(e,d)==="?"&&pHrs(e,d)===null}
+function unanswered(e){return DATA.days.filter(d=>isUnrecorded(e,d))}
+function reviewKey(e){const s=emp(e.c),ded=(st._ded||{})[e.c]||{};
+ return JSON.stringify([e.c,e.n,e.t,!!e.fx,!!e.nopay,s.tally,s.note,s.frl,s.ot15,s.ot2,s.bpA,s.bpWhy,
+  ded.l,ded.f,ded.o,ded.w,sbD(e.c),sbR2(e.c),
+  DATA.days.map(d=>[d.d,dayVal(e,d),pHrs(e,d),(s.o15||{})[d.d],(s.o2||{})[d.d]])]);
+}
+function isReviewed(e){const s=emp(e.c);return !!s.done&&!unanswered(e).length&&s.reviewKey===reviewKey(e)}
+function receiptEligible(e){
+ if((st._sig||{})[e.c])return true; // Never hide an existing receipt.
+ const c=counts(e);
+ return e.fx||c.W>0||c.PH>0||c.PHW>0||c.PhP>0||c.S>0||c.F>0||DATA.days.some(d=>d.def==="W"&&["?","NE"].includes(dayVal(e,d)));
+}
+function payrollSyncError(){
+ if(SIGNMODE||!fbUser||!FB||!rosterLoaded||!runReady)return "Sign in and load the payroll run first.";
+ if(!PERIOD||!DATA.days.length||DATA.days[0].d!==PERIOD.start||DATA.days.at(-1).d!==PERIOD.end||DATA.days.some((d,i)=>i&&d.d!==addDays(DATA.days[i-1].d,1)))return "The attendance dates do not match the run. Regenerate and verify the date grid in Run / month before exporting.";
+ if(cloudConflict)return "Review the sync conflict before exporting. Neither version has been selected here.";
+ if(!cloudHydrated||!navigator.onLine)return "Connect to the server before exporting payroll.";
+ if(cloudPending||cloudWriting||(st._ts||0)!==remoteStamp)return "Wait for the cloud save to finish before exporting.";
+ return "";
+}
+function payrollReviewError(codes){const es=EMPS().filter(e=>!codes||codes.includes(e.c));
+ if(!es.length)return "No employees are selected for this output.";
+ const pending=es.filter(e=>unanswered(e).length),unreviewed=es.filter(e=>!isReviewed(e));
+ if(pending.length)return pending.length+" employee(s) have unrecorded scheduled days. Check attendance for "+pending.slice(0,8).map(e=>e.c).join(", ")+(pending.length>8?" and others":"")+".";
+ if(unreviewed.length)return unreviewed.length+" employee(s) need review: "+unreviewed.slice(0,8).map(e=>e.c).join(", ")+(unreviewed.length>8?" and others":"")+".";
+ return "";
+}
+async function confirmPayrollVersion(token,allowWait){
+ const current=()=>token.run===RUNID&&token.user===fbUser&&token.generation===runGeneration&&token.stamp===(st._ts||0)&&!cloudConflict;
+ if(allowWait){const until=Date.now()+3900;
+  while(current()&&(cloudPending||cloudWriting)&&navigator.onLine&&Date.now()<until)await new Promise(r=>setTimeout(r,100));
+ }
+ if(!current())throw Error("The run changed. Reopen the payroll output and check again.");
+ const error=payrollSyncError();if(error)throw Error(error);
+ const doc=await withLoadTimeout(FB.collection("runs").doc(token.run).get({source:"server"}));
+ if(!current()||payrollSyncError()||(doc.exists?(doc.data()._ts||0):0)!==token.stamp)
+  throw Error("The server has a different version of this run. Reload or resolve the sync conflict before exporting.");
+}
+async function copyPayrollText(text,success){
+ try{await navigator.clipboard.writeText(text);alert(success)}
+ catch{
+  const token=payrollToken(),d=document.createElement("dialog");
+  d.className="employment-dialog";
+  d.innerHTML='<form method="dialog"><h2>Copy checked payroll text</h2><p>Automatic copying was blocked. Press Ctrl+C (or tap and hold → Copy) on the selected text.</p><textarea aria-label="Payroll text" readonly rows="8" style="width:100%;box-sizing:border-box"></textarea><button value="close">Close</button></form>';
+  const a=d.querySelector("textarea");a.value=text;
+  d.addEventListener("close",()=>{a.value="";d.remove()});
+  a.addEventListener("copy",e=>{if(token.run!==RUNID||token.user!==fbUser||token.stamp!==(st._ts||0)||payrollSyncError()){e.preventDefault();d.close();alert("The run changed. Reopen the payroll output and check again.")}});
+  document.body.appendChild(d);d.showModal();a.focus();a.select();
+ }
+}
+function payrollToken(){return {run:RUNID,user:fbUser,generation:runGeneration,stamp:st._ts||0}}
+let payrollCheckBusy=false;
+async function officialPayroll(action,codes){
+ if(payrollCheckBusy||document.querySelector(".employment-dialog"))return;
+ if(!window.EmploymentReview?.attendanceSafe){alert("The payroll app is updating. Reload before exporting.");return}
+ const error=payrollSyncError()||payrollReviewError(codes);if(error){alert(error);return}
+ const token=payrollToken();payrollCheckBusy=true;
+ try{
+  await confirmPayrollVersion(token,false);
+  await EmploymentReview.guard(async()=>{
+   if(payrollCheckBusy)return;payrollCheckBusy=true;
+   try{
+    const next=payrollToken();
+    if(next.run!==token.run||next.user!==token.user||next.generation!==token.generation)throw Error("The run changed. Start again.");
+    await confirmPayrollVersion(next,true);
+    const issue=payrollReviewError(codes);if(issue)throw Error(issue);
+    await action();
+   }catch(e){alert("Payroll output blocked: "+e.message)}finally{payrollCheckBusy=false}
+  },()=>token.stamp!==(st._ts||0)?"The run changed. Close this check and start again.":payrollSyncError()||payrollReviewError(codes));
+ }catch(e){alert("Payroll output blocked: "+e.message)}finally{payrollCheckBusy=false}
+}
 function pHrs(e,d){const s=emp(e.c);return(s.h&&s.h[d.d]!==undefined&&s.h[d.d]!=="")?+s.h[d.d]:null}
 function payHrs(h){return h<=0?0:(h>=7?7:Math.max(4,h))}
 function otSum(e,k){const m=emp(e.c)[k]||{};let x=0;for(const v of Object.values(m))x+=(+v||0);return x}
@@ -655,7 +744,7 @@ function save(noHist){st._ts=Math.max(Date.now(),(st._ts||0)+1);
  lastSnap=JSON.stringify(st);
  persistDevice();queueWrite();cloudPush();snapUI();}
 function teamList(){return [...new Set(EMPS().map(e=>e.t))]}
-function teamProg(t){const es=EMPS().filter(e=>e.t===t);return[es.filter(e=>emp(e.c).done).length,es.length]}
+function teamProg(t){const es=EMPS().filter(e=>e.t===t);return[es.filter(isReviewed).length,es.length]}
 function renderTabs(){
  if(window.PayrollWorkspace)PayrollWorkspace.renderTabs();
  const ready=rosterLoaded&&runReady;
@@ -677,12 +766,13 @@ function edForm(e){const isNew=!e;const teams=[...new Set(DATA.emps.map(x=>x.t))
  +'<label>Reason <input data-f="why" placeholder="required — goes to audit log & HR paste-back" style="width:min(300px,90%)"></label>'
  +'<div style="display:flex;gap:8px"><button class="mini" style="background:#0f766e;color:#fff" data-esave="'+(isNew?"__new__":e.c)+'">Save</button><button class="mini" data-ecancel="1">Cancel</button></div></div>'}
 const editSet=new Set();
-function renderCard(e){const s=emp(e.c);const card=document.createElement("div");card.className="card"+(s.done?" done":"")+(e.nopay?" nopay":"")+(openSet.has(e.c)?" open":"");
+function renderCard(e){const s=emp(e.c);const card=document.createElement("div");card.className="card"+(isReviewed(e)?" done":"")+(e.nopay?" nopay":"")+(openSet.has(e.c)?" open":"");
 let h='<div class="ehead" data-open="'+e.c+'"><span class="code">'+e.c+'</span><span class="name">'+e.n+(e.alias?' <small style="color:var(--mut)">(paper: '+e.alias+')</small>':"")+'</span><span class="chips">'+chipHtml(e)+'</span>';
 if(!e.fx)h+='<input class="tally" type="number" min="0" max="24" placeholder="tally" value="'+(s.tally??"")+'" data-tally="'+e.c+'" title="days per paper tally" onclick="event.stopPropagation()"><span class="match">'+matchIcon(e)+'</span>';
-h+='<button class="mini" data-edit="'+e.c+'" onclick="event.stopPropagation()" title="edit employee">✎</button><label class="dn" onclick="event.stopPropagation()"><input type="checkbox" data-done="'+e.c+'" '+(s.done?"checked":"")+'>Reviewed</label></div>';
+h+='<button class="mini" data-edit="'+e.c+'" onclick="event.stopPropagation()" title="edit employee">✎</button><label class="dn" onclick="event.stopPropagation()"><input type="checkbox" data-done="'+e.c+'" '+(isReviewed(e)?"checked":"")+'>Reviewed</label></div>';
 h+=EmploymentReview.banner(e.c);
-if(e.f)h+='<div class="flag'+(e.nopay?" red":"")+'">⚑ '+e.f+'</div>';
+const openDays=unanswered(e);if(openDays.length)h+='<div class="flag">Attendance needed: '+openDays.length+' unrecorded scheduled day(s)</div>';
+ if(e.f)h+='<div class="flag'+(e.nopay?" red":"")+'">⚑ '+e.f+'</div>';
 if(editSet.has(e.c))h+=edForm(e);
 h+='<div class="body">'+(e.fx?'<div style="font-size:12.5px;color:var(--mut);padding:6px 0">Salaried — Basic Salary remains fixed. Record PHW in the calendar; use the note for other exceptions.</div>':"")+gridHtml(e)+((window._dp&&window._dp.c===e.c)?dpForm(e):"")+
 '<div class="tools">extra OT1.5× <input type="number" step="0.5" min="0" data-ot15="'+e.c+'" value="'+(s.ot15||"")+'" style="width:58px" placeholder="h">h · OT2× <input type="number" step="0.5" min="0" data-ot2="'+e.c+'" value="'+(s.ot2||"")+'" style="width:58px" placeholder="h">h · Back-pay R <input type="number" step="0.01" data-bpa="'+e.c+'" value="'+(s.bpA||"")+'" style="width:84px" placeholder="±0.00"> <input type="text" data-bpw="'+e.c+'" value="'+(s.bpWhy||"").replace(/"/g,"&quot;")+'" placeholder="back-pay reason" style="flex:1;min-width:120px"></div>'+
@@ -692,8 +782,8 @@ card.innerHTML=h;return card}
 function gridHtml(e){let h='<div class="grid"><div class="dow">Mo</div><div class="dow">Tu</div><div class="dow">We</div><div class="dow">Th</div><div class="dow">Fr</div><div class="dow">Sa</div><div class="dow">Su</div>';
 const pad={"Mo":0,"Tu":1,"We":2,"Th":3,"Fr":4,"Sa":5,"Su":6}[DATA.days[0].w];
 for(let i=0;i<pad;i++)h+='<div class="cell empty"></div>';
-DATA.days.forEach(d=>{const s2=emp(e.c);const hasOT=((s2.o15||{})[d.d]||(s2.o2||{})[d.d]);const ph=pHrs(e,d);const v=(ph!==null)?"P":dayVal(e,d);const st=((ph!==null)?(payHrs(ph)+"h"):v)+(hasOT?"⏱":"");const ttl=(ph!==null)?("Worked "+ph+"h → payable "+payHrs(ph)+"h (min-4h rule). Right-click to change/clear."):(d.why||d.lbl)+" — right-click for status (including PHW), partial hours or overtime";
-h+='<div class="cell '+v+(d.lock?" lk":"")+'" data-day="'+d.d+'" data-emp="'+e.c+'" title="'+ttl+'"><small>'+d.w+'</small><b>'+d.lbl+'</b><span class="st">'+st+'</span></div>'});
+DATA.days.forEach(d=>{const s2=emp(e.c);const hasOT=((s2.o15||{})[d.d]||(s2.o2||{})[d.d]);const ph=pHrs(e,d);const v=(ph!==null)?"P":dayVal(e,d);const st=((ph!==null)?(payHrs(ph)+"h"):v)+(hasOT?"⏱":"");const ttl=isUnrecorded(e,d)?"Unrecorded: check attendance before marking":(ph!==null)?("Worked "+ph+"h → payable "+payHrs(ph)+"h (min-4h rule). Right-click to change/clear."):(d.why||d.lbl)+" — right-click for status (including PHW), partial hours or overtime";
+h+='<div class="cell '+(v==='?'?'unknown':v==='-'?'salary-default':v)+(d.lock?" lk":"")+'" data-day="'+d.d+'" data-emp="'+e.c+'" title="'+ttl+'"><small>'+d.w+'</small><b>'+d.lbl+'</b><span class="st">'+st+'</span></div>'});
 return h+"</div>"}
 const openSet=new Set();
 function sbGet(c){if(!st._sb)st._sb={};if(!st._sb[c])st._sb[c]={};return st._sb[c]}
@@ -745,7 +835,7 @@ function philSpecifics(){
  });return out}
 function renderPhil(L){
  const rows=philRows();const num=k=>rows.reduce((a,r)=>a+(+r[k]||0),0);const sp=philSpecifics();
- let h='<div class="banner noprint">📋 This page IS the deliverable — <b>🖨 Print → Save as PDF (Landscape)</b> and send that to Phil; generated live from the entered data. <button class="mini" id="philCopy" style="background:#0f766e;color:#fff">⧉ Copy for Phil</button> <button class="mini" id="philPrint">🖨 Print / Save as PDF</button></div>';
+ let h='<div class="banner noprint">📋 This page IS the deliverable — <b>🖨 Print → Save as PDF (Landscape)</b> and send that to Phil; draft preview until attendance and cloud checks pass. <button class="mini" id="philCopy" style="background:#0f766e;color:#fff">⧉ Copy for Phil</button> <button class="mini" id="philPrint">🖨 Print / Save as PDF</button></div>';
  h+='<div class="prephead"><h2>BUZZTREE (PTY) LTD — '+(PERIOD?PERIOD.label.toUpperCase():"")+' PAYRUN · Sage Pastel keying sheet</h2>'
   +'<div class="pline">'+PSUBTXT()+'</div>'
   +'<div class="pline">Generated live from the Buzztree timesheet app · '+new Date().toLocaleString()+' · signed in: '+(fbUser?fbUser.email:"—")+' · all entries audit-logged</div>'
@@ -765,11 +855,11 @@ function renderPhil(L){
  rows.forEach(r=>{h+='<tr><td><b>'+r.c+'</b></td><td>'+r.n+'</td><td>'+(r.fx?"SALARIED":"daily")+'</td><td>'+r.days+'</td><td>'+r.ph+'</td><td>'+r.phw+'</td><td>'+r.part+'</td><td>'+r.o15+'</td><td>'+r.o2+'</td><td>'+r.sick+'</td><td>'+r.lv+'</td><td>'+r.fn+'</td><td>'+r.sd+'</td><td>'+r.sr+'</td><td>'+r.stot+'</td><td>'+r.bp+'</td><td>'+r.bpw+'</td><td>'+r.loan+'</td><td>'+r.fuel+'</td><td>'+r.oth+'</td><td>'+ledEsc(r.note)+'</td></tr>'});
  h+='<tr class="tot"><td colspan="3">TOTALS</td><td>'+num("days")+'</td><td>'+num("ph")+'</td><td>'+num("phw")+'</td><td>'+num("part")+'</td><td>'+num("o15")+'</td><td>'+num("o2")+'</td><td>'+num("sick")+'</td><td>'+num("lv")+'</td><td>'+num("fn")+'</td><td>'+num("sd")+'</td><td></td><td>'+num("stot").toFixed(2)+'</td><td>'+num("bp").toFixed(2)+'</td><td></td><td>'+num("loan").toFixed(2)+'</td><td>'+num("fuel").toFixed(2)+'</td><td>'+num("oth").toFixed(2)+'</td><td></td></tr></tbody></table></div>';
  h+='<div class="psig"><span>Prepared: Byron (Buzztree) ______________</span><span>Captured in Pastel: Phil ______________</span><span>Date: ____________</span></div>';
- const dv=document.createElement("div");dv.innerHTML=h;L.appendChild(dv);
- dv.querySelector("#philPrint").onclick=()=>EmploymentReview.guard(()=>window.print());
- dv.querySelector("#philCopy").onclick=()=>EmploymentReview.guard(()=>{const H=["Code","Employee","Basis","Days","PH","PHW","PartHrs","OT1.5h","OT2h","Sick","Leave","Funeral","StbyDays","StbyRate","StbyR","BackpayR","BackpayReason","LoanDedR","FuelDedR","OtherDedR","Note"];
+ const dv=document.createElement("div");dv.className="phil-payroll-output";dv.innerHTML=h;L.appendChild(dv);
+ dv.querySelector("#philPrint").onclick=()=>officialPayroll(()=>{if(cur!=="__PHIL__")return;document.body.classList.add("approved-phil-print");try{window.print()}finally{document.body.classList.remove("approved-phil-print")}});
+ dv.querySelector("#philCopy").onclick=()=>officialPayroll(()=>{const H=["Code","Employee","Basis","Days","PH","PHW","PartHrs","OT1.5h","OT2h","Sick","Leave","Funeral","StbyDays","StbyRate","StbyR","BackpayR","BackpayReason","LoanDedR","FuelDedR","OtherDedR","Note"];
   const tsv=[H.join("\t")].concat(philRows().map(r=>[r.c,r.n,(r.fx?"SALARIED":"daily"),r.days,r.ph,r.phw,r.part,r.o15,r.o2,r.sick,r.lv,r.fn,r.sd,r.sr,r.stot,r.bp,r.bpw,r.loan,r.fuel,r.oth,r.note].join("\t"))).join("\n");
-  navigator.clipboard.writeText(tsv).then(()=>alert("Keying sheet copied — paste into Excel / email for Phil"))});}
+  return copyPayrollText(tsv,"Keying sheet copied for Phil")});}
 let LED=null,ledBusy=false;
 function ledEsc(v){return String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function ledgerSummary(entries,deductions){
@@ -864,7 +954,7 @@ function sigRegisterView(L){
   +'<div>Pay period '+ledEsc(periodMeta().start)+' – '+ledEsc(periodMeta().end)+' · Pay day '+ledEsc(periodMeta().payday)+' · Payslips issued BEFORE payment, handed over confidentially (SIZA standing practice). Signatures captured digitally on handover; each stored with employee code, full name and timestamp in the secured payroll store.</div>'
   +'<div>Generated '+new Date().toLocaleString()+' · signed in: '+(fbUser?fbUser.email:"—")+'</div></div>';
  [...new Set(EMPS().map(e=>e.t))].forEach(tm=>{
-  const rows=EMPS().filter(e=>e.t===tm).filter(e=>{const c=counts(e);return e.fx||c.W>0||c.PH>0||c.S>0||c.F>0});
+  const rows=EMPS().filter(e=>e.t===tm).filter(receiptEligible);
   if(!rows.length)return;
   h+='<div class="sbg">'+tm+'</div><table class="sregt"><tr><th style="width:26px">#</th><th style="width:60px">Code</th><th>Employee name</th><th style="width:190px">Signature</th><th style="width:130px">Signed at</th></tr>';
   rows.forEach((e,i)=>{const s=sig[e.c];
@@ -883,7 +973,7 @@ function renderReceipts(L){
  let h='<div class="banner">✍ <b>Payslip receipts — digital sign-on-receipt.</b> '+(PERIOD?'<b>'+PERIOD.label+' · pay day '+dmy(PERIOD.payday)+'.</b> ':'')+(SIGNMODE?'':'<button class="mini" data-sigprint="1" style="background:#0f2537;color:#fff">🖨 Print signed register</button>')+' Hand over the slip, then the worker signs here with a finger. Each signature stores with name, code and timestamp in the same secured store (SIZA acknowledgment of receipt). Paper register stays as backup this month.</div>';
  const sig=st._sig||{};let done=0,tot=0;
  [...new Set(EMPS().map(e=>e.t))].forEach(tm=>{
-  const rows=EMPS().filter(e=>e.t===tm).filter(e=>{const c=counts(e);return e.fx||c.W>0||c.PH>0||c.S>0||c.F>0});
+  const rows=EMPS().filter(e=>e.t===tm).filter(receiptEligible);
   if(!rows.length)return;
   h+='<div class="sbg">'+tm+'</div>';
   rows.forEach(e=>{tot++;const s=sig[e.c];if(s)done++;
@@ -899,8 +989,7 @@ function renderReceipts(L){
  const dv=document.createElement("div");dv.innerHTML=h;L.appendChild(dv);sigWire();}
 function printSnapshot(){
  const people=EMPS().map(e=>{
-  const master=(window.EMPUI?EMPUI._state.list:[]).find(x=>x.code===e.c)||{};
-  const start=e.start||master.start,end=e.end||master.end;
+  const {start,end}=employmentBounds(e);
   return{code:e.c,name:e.n,team:e.t,salaried:!!e.fx,frlPaid:frlPaid(e),hold:(st._hold||{})[e.c]||"",
    days:DATA.days.map(d=>{const h=pHrs(e,d);let status=h!==null?(payHrs(h)>=7?"W":"P"):dayVal(e,d);
     if((start&&d.d<start)||(end&&d.d>end))status="NE";
@@ -911,12 +1000,17 @@ function printSnapshot(){
 function bulkSnapshot(){
  if(!fbUser||SIGNMODE)throw Error("Sign in to the office view to edit attendance.");
  return{run:fbUser.uid+"|"+RUNID,team:cur,days:DATA.days.map(d=>({date:d.d,default:d.def,lock:!!d.lock})),
-  people:EMPS().map(e=>{const m=(window.EMPUI?EMPUI._state.list:[]).find(x=>x.code===e.c)||{},s=emp(e.c);
-   return{code:e.c,name:e.n,team:e.t,start:e.start||m.start||"",end:e.end||m.end||"",hold:(st._hold||{})[e.c]||"",done:!!s.done,partial:{...(s.h||{})},values:Object.fromEntries(DATA.days.map(d=>[d.d,dayVal(e,d)]))}})};
+  people:EMPS().map(e=>{const bounds=employmentBounds(e),s=emp(e.c);
+   return{code:e.c,name:e.n,team:e.t,...bounds,hold:(st._hold||{})[e.c]||"",done:isReviewed(e),partial:{...(s.h||{})},values:Object.fromEntries(DATA.days.map(d=>[d.d,dayVal(e,d)]))}})};
 }
 function bulkApply(changes,reason){
  bulkSnapshot();if(!changes.length||!reason)throw Error("Preview the changes and enter a reason.");
- for(const c of changes){const s=emp(c.code);s.d[c.date]=c.after;s.done=false;logEdit(c.code,"BULK-DAY",c.date+" "+c.before,c.date+" "+c.after,reason)}
+ const worked=new Map();
+ for(const c of changes){const s=emp(c.code);s.d[c.date]=c.after;s.done=false;
+  if(c.before==="?"&&c.after==="W"){if(!worked.has(c.code))worked.set(c.code,[]);worked.get(c.code).push(c.date)}
+  else logEdit(c.code,"BULK-DAY",c.date+" "+c.before,c.date+" "+c.after,reason);
+ }
+ worked.forEach((dates,code)=>logEdit(code,"BULK-WORKED","Unrecorded","W: "+dates.join(", "),reason));
  save();renderTabs();renderList();document.getElementById("fsave").textContent=changes.length+" day changes saved. Undo restores this edit.";
 }
 function bulkButton(host){
@@ -929,6 +1023,7 @@ function bulkButton(host){
 }
 let payprintLoading=null;
 function renderPayslipsWhenReady(L){
+ if(!window.PAYPRINTUI?.attendanceSafe){L.innerHTML='<div class="banner">The payroll app is updating. Reload before preparing payslip PDFs.</div>';return}
  if(!window.PAYPRINTUI||!fbUser||SIGNMODE)return;
  if(!window.EMPUI||EMPUI._state.loaded){PAYPRINTUI.render(L,printSnapshot);return}
  L.innerHTML='<div class="banner"><p id="payslipLoadMessage">Loading employee dates for payslip checks…</p><button class="mini" id="payslipLoadRetry">Retry loading employee records</button></div>';
@@ -966,7 +1061,7 @@ document.addEventListener("click",ev=>{
    if(d.def==="PH"){const seq=["PH","PHW","A"];nv=seq[(seq.indexOf(v)+1)%seq.length]}
    else if(d.lock){const seq=[...CY,d.def];nv=seq[(seq.indexOf(v)+1)%seq.length]}
    else nv=CY[(CY.indexOf(v)+1)%CY.length];
-   if(nv===d.def&&!e.nopay)delete s.d[d.d];else s.d[d.d]=nv;
+   if(nv===d.def&&d.def!=="W"&&!e.nopay)delete s.d[d.d];else s.d[d.d]=nv;
    save();renderList();renderTabs();return}
  const h=ev.target.closest(".ehead");if(h){const id=h.dataset.open;openSet.has(id)?openSet.delete(id):openSet.add(id);renderList()}
 });
@@ -980,18 +1075,20 @@ document.addEventListener("change",ev=>{const t=ev.target;
  if(t.dataset.dw!==undefined){dedGet(t.dataset.dw).w=t.value;save();return}
  if(t.dataset.sbd!==undefined){sbGet(t.dataset.sbd).d=t.value;save();renderTabs();renderList();return}
  if(t.dataset.sbr!==undefined){sbGet(t.dataset.sbr).r=t.value;save();renderList();return}
- if(t.dataset.done!==undefined){emp(t.dataset.done).done=t.checked;save();renderList();renderTabs()}
+ if(t.dataset.done!==undefined){const e=EMPS().find(x=>x.c===t.dataset.done);if(!e)return;
+  const s=emp(e.c);if(t.checked&&unanswered(e).length){t.checked=false;openSet.add(e.c);renderList();alert("Record the unconfirmed days before marking this employee Reviewed.");return}
+  s.done=t.checked;if(s.done)s.reviewKey=reviewKey(e);else delete s.reviewKey;save();renderList();renderTabs()}
  if(t.dataset.tally!==undefined){emp(t.dataset.tally).tally=t.value;save();renderList()}
- if(t.dataset.note!==undefined){emp(t.dataset.note).note=t.value;save()}
+ if(t.dataset.note!==undefined){emp(t.dataset.note).note=t.value;save();renderTabs()}
  if(t.dataset.ot15!==undefined){emp(t.dataset.ot15).ot15=t.value;save();renderTabs()}
  if(t.dataset.ot2!==undefined){emp(t.dataset.ot2).ot2=t.value;save();renderTabs()}
  if(t.dataset.bpa!==undefined){emp(t.dataset.bpa).bpA=t.value;save();renderTabs()}
  if(t.dataset.frl!==undefined){const c=t.dataset.frl,s=emp(c),old=s.frl===undefined?"auto":s.frl;
   s.frl=t.value===""?"":String(Math.max(0,Math.round(+t.value)));logEdit(c,"FRL-PAID",old,s.frl,"paid family-responsibility days set in office");save();renderTabs()}
- if(t.dataset.bpw!==undefined){emp(t.dataset.bpw).bpWhy=t.value;save()}
+ if(t.dataset.bpw!==undefined){emp(t.dataset.bpw).bpWhy=t.value;save();renderTabs()}
  if(t.id==="unlock")document.body.classList.toggle("unlocked",t.checked);
 });
-document.addEventListener("click",ev=>{const b=ev.target.closest("[data-def]");if(b){const s=emp(b.dataset.def);s.d={};save();renderList();renderTabs()}});
+document.addEventListener("click",ev=>{const b=ev.target.closest("[data-def]");if(b){if(!confirm("Reset the recorded day statuses for this employee? Scheduled workdays will become unrecorded. Hours are kept."))return;const s=emp(b.dataset.def);s.d={};s.done=false;save();renderList();renderTabs()}});
 document.addEventListener("click",ev=>{
  const eb=ev.target.closest("[data-edit]");if(eb){const c=eb.dataset.edit;editSet.has(c)?editSet.delete(c):editSet.add(c);openSet.add(c);renderList();return}
  if(ev.target.closest("[data-eadd]")){editSet.add("__new__");renderList();return}
@@ -1034,7 +1131,7 @@ document.addEventListener("click",ev=>{
  const dpc=ev.target.closest("[data-dpclearday]");if(dpc){const s=emp(dpc.dataset.dpclearday);const iso=window._dp.iso;["h","o15","o2"].forEach(k=>{if(s[k])delete s[k][iso]});logEdit(dpc.dataset.dpclearday,"DAY-EXTRAS",iso,"cleared","right-click day entry");window._dp=null;save();renderTabs();renderList();return}
  const dps=ev.target.closest("[data-dpsave]");if(dps){const code=dps.dataset.dpsave;const s=emp(code);const iso=window._dp.iso;const f=document.querySelector('[data-dpf]');const g=k=>f.querySelector('[data-dp="'+k+'"]').value.trim();
    let bad=false;["h","o15","o2"].forEach(k=>{const v=g(k);if(v!==""&&(isNaN(+v)||+v<0||+v>12))bad=true});if(bad){alert("Hours must be 0–12");return}
-   const requestedStatus=g("st")==="__def"?DATA.days.find(x=>x.d===iso).def:(g("st")||dayVal({c:code},DATA.days.find(x=>x.d===iso)));
+   const requestedStatus=g("st")==="__def"?DATA.days.find(x=>x.d===iso).def:(g("st")||dayVal(EMPS().find(x=>x.c===code),DATA.days.find(x=>x.d===iso)));
    if((requestedStatus==="PH"||requestedStatus==="PHW")&&g("h")!==""){alert("PH and PHW are whole-day statuses. Clear Worked hrs before saving; record overtime in the OT fields.");return}
    ["h","o15","o2"].forEach(k=>{const v=g(k);if(!s[k])s[k]={};if(v===""){delete s[k][iso]}else{s[k][iso]=+v}});
    const stv=g("st");if(stv==="__def"){delete s.d[iso]}else if(stv){s.d[iso]=stv}
@@ -1067,15 +1164,15 @@ document.addEventListener("click",ev=>{
 });
 function rows(){return EMPS().map(e=>{const c=counts(e);const s=emp(e.c);
  const ds=DATA.days.map(d=>{const ph=pHrs(e,d);const s3=emp(e.c);const o=((s3.o15||{})[d.d]?("+OT1.5:"+s3.o15[d.d]+"h"):"")+((s3.o2||{})[d.d]?("+OT2:"+s3.o2[d.d]+"h"):"");return d.lbl.replace(" ","")+"="+(ph!==null?("P"+ph+"h>"+payHrs(ph)+"h"):dayVal(e,d))+o}).join(";");
- return[e.t,e.c,e.n,e.fx?"FIXED":"DAILY",(e.added?"ADDED":(e.ed&&Object.keys(e.ed).length?"EDITED":"")),(e.ed&&e.ed.why)||"",s.tally||"",e.fx?"":c.W,e.fx?"":c.PH,c.PHW,e.fx?"":c.S,e.fx?"":c.L,e.fx?"":(frlPaid(e)||""),e.fx?"":(c.A+c.F-frlPaid(e)),e.fx?"":c.R,e.fx?"":(c.PhA||""),e.fx?"":(c.PhP||""),(ot15Tot(e)||""),(ot2Tot(e)||""),(s.bpA||""),(s.bpWhy||""),(((st._ded||{})[e.c]||{}).l||""),(((st._ded||{})[e.c]||{}).f||""),(((st._ded||{})[e.c]||{}).o||""),(((st._ded||{})[e.c]||{}).w||""),[s.note||"",EmploymentReview.note(e.c)].filter(Boolean).join(" · "),s.done?"YES":"",sbD(e.c),sbR2(e.c),sbT(e.c),e.fx?"":ds]})}
+ return[e.t,e.c,e.n,e.fx?"FIXED":"DAILY",(e.added?"ADDED":(e.ed&&Object.keys(e.ed).length?"EDITED":"")),(e.ed&&e.ed.why)||"",s.tally||"",e.fx?"":c.W,e.fx?"":c.PH,c.PHW,e.fx?"":c.S,e.fx?"":c.L,e.fx?"":(frlPaid(e)||""),e.fx?"":(c.A+c.F-frlPaid(e)),e.fx?"":c.R,e.fx?"":(c.PhA||""),e.fx?"":(c.PhP||""),(ot15Tot(e)||""),(ot2Tot(e)||""),(s.bpA||""),(s.bpWhy||""),(((st._ded||{})[e.c]||{}).l||""),(((st._ded||{})[e.c]||{}).f||""),(((st._ded||{})[e.c]||{}).o||""),(((st._ded||{})[e.c]||{}).w||""),[s.note||"",EmploymentReview.note(e.c)].filter(Boolean).join(" · "),isReviewed(e)?"YES":"",sbD(e.c),sbR2(e.c),sbT(e.c),e.fx?"":ds]})}
 function sbX(c){return sbList().find(y=>y.c===c)}
 function sbD(c){const x=sbX(c);if(!x)return"";return sbDays(x)||""}
 function sbR2(c){const x=sbX(c);return x?sbRate(x):""}
 function sbT(c){const x=sbX(c);if(!x)return"";const d=sbDays(x);return d?(d*sbRate(x)).toFixed(2):""}
 const HDR=["Team","Code","Name","Type","Edited","EditReason","PaperTally","DAYS_Worked","PH","PHW","Sick","Leave","FuneralPaid","AbsentNoPay","RainNoPay","PartialHrsActual","PartialHrsPayable","OT15h","OT2h","BackpayR","BackpayReason","LoanDeductR","FuelDeductR","OtherDeductR","DeductReason","Note","Done","StandbyDays","StandbyRate","StandbyTotal","DayDetail"];
-$("#exCsv").onclick=()=>EmploymentReview.guard(()=>{const csv=[HDR,...rows()].map(r=>r.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(",")).join("\r\n");
+$("#exCsv").onclick=()=>officialPayroll(()=>{const csv=[HDR,...rows()].map(r=>r.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(",")).join("\r\n");
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["﻿"+csv],{type:"text/csv"}));a.download=PFILE()+"_Timesheet_Entry_EXPORT_"+new Date().toISOString().slice(0,10)+".csv";a.click()});
-$("#exCopy").onclick=()=>EmploymentReview.guard(()=>{const t=[HDR.slice(0,14),...rows().map(r=>r.slice(0,14))].map(r=>r.join("\t")).join("\n");navigator.clipboard.writeText(t).then(()=>alert("Summary copied — paste into Excel/chat"))});
+$("#exCopy").onclick=()=>officialPayroll(()=>{const t=[HDR.slice(0,14),...rows().map(r=>r.slice(0,14))].map(r=>r.join("\t")).join("\n");return copyPayrollText(t,"Summary copied")});
 $("#employmentCheck").hidden=SIGNMODE;$("#employmentCheck").onclick=()=>EmploymentReview.guard();
 $("#exJson").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(Object.assign({},st,{_period:periodMeta()}))],{type:"application/json"}));a.download=PFILE()+"_timesheet_backup.json";a.click()};
 $("#imJson").onclick=()=>$("#jfile").click();
@@ -1104,7 +1201,7 @@ if(window.PayrollWorkspace)PayrollWorkspace.init();
 lastSnap=JSON.stringify(st);snapUI();cloudInit();
 renderTabs();renderList();
 // ---- Companion-style offline-first (PWA): app shell cached, cold-start works in a dead zone ----
-const APP_VERSION="runs-v27-payroll-workspace";
+const APP_VERSION="runs-v28-explicit-attendance";
 if("serviceWorker" in navigator&&location.protocol==="https:"){
  navigator.serviceWorker.register("sw.js").then(reg=>{
   reg.addEventListener("updatefound",()=>{const w=reg.installing;if(!w)return;

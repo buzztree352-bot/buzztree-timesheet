@@ -25,7 +25,7 @@ function items(){return checked&&checked.run===RUNID?assess(EMPS(),checked.maste
 function note(code){const x=items().find(x=>x.code===code);if(!x||!x.reasons.length)return"";const r=(st._employmentReview||{})[code];return"EMPLOYMENT CHECK: "+x.reasons.join("; ")+(r&&r.fingerprint===x.fingerprint?". Review: "+r.reason:". Review required before export")}
 function banner(code){const text=note(code);return text?'<div class="flag red employment-flag">'+esc(text)+'</div>':""}
 function savedReason(x){const r=(st._employmentReview||{})[x.code];return r&&r.fingerprint===x.fingerprint?r.reason:""}
-function show(action){
+function show(action,beforeProceed){
  const run=RUNID,user=fbUser,stamp=st._ts,rows=items(),exceptions=rows.filter(x=>x.reasons.length),blocked=exceptions.some(x=>x.blocked);
  const d=document.createElement("dialog");d.className="employment-dialog";
  d.innerHTML='<form method="dialog"><h2>Employment check before export</h2><p>Checked the permanent employee file just now. '+rows.length+' people on this run; '+exceptions.length+' need attention.</p><p>Attendance and pay amounts have not been changed. Review final pay and dates yourself. A review does not remove someone from this export.</p>'+
@@ -34,13 +34,14 @@ function show(action){
  document.body.appendChild(d);d.addEventListener('close',()=>d.remove());d.showModal();
  d.querySelector('#employmentProceed').onclick=()=>{
   if(run!==RUNID||user!==fbUser||stamp!==st._ts){d.querySelector('#employmentError').textContent='The run changed while this review was open. Close and check again.';return}
+  const gate=beforeProceed&&beforeProceed();if(gate){d.querySelector('#employmentError').textContent=gate;return}
   const reasons=exceptions.map((x,i)=>({x,reason:(d.querySelector('[data-review="'+i+'"]')?.value||'').trim()}));
   if(reasons.some(r=>r.reason.length<8)){d.querySelector('#employmentError').textContent='Record a meaningful review for every exception before continuing.';return}
   if(reasons.length){st._employmentReview=st._employmentReview||{};reasons.forEach(({x,reason})=>{st._employmentReview[x.code]={fingerprint:x.fingerprint,reason,at:new Date().toISOString(),by:user.email};logEdit(x.code,'EMPLOYMENT-REVIEW','',reason,x.reasons.join('; '))});save()}
   d.close();if(typeof cur==='undefined'||cur!=="__EMP__")renderList();if(action)action();
  };
 }
-async function guard(action){
+async function guard(action,beforeProceed){
  if(busy)return; if(SIGNMODE||!fbUser||!FB||!rosterLoaded||!runReady){alert('Sign in and load a payroll run before exporting.');return}
  const run=RUNID,user=fbUser,generation=runGeneration;busy=true;
  try{
@@ -48,9 +49,10 @@ async function guard(action){
   if(run!==RUNID||user!==fbUser||generation!==runGeneration)return;
   const master=[];q.forEach(d=>master.push({eid:d.id,...d.data()}));checked={run,master};
   if(root.EMPUI){EMPUI._state.list=master;EMPUI._state.loaded=true}
-  show(action);
+  const gate=beforeProceed&&beforeProceed();if(gate){alert(gate);return}
+  show(action,beforeProceed);
  }catch(e){alert('Employment status could not be checked with the server. Reconnect and retry before exporting. Your entries are kept.')}finally{busy=false}
 }
-root.EmploymentReview={assess,guard,note,banner,reset};
+root.EmploymentReview={assess,guard,note,banner,reset,attendanceSafe:true};
 if(typeof module!=="undefined")module.exports={assess};
 })(typeof window!=="undefined"?window:{});

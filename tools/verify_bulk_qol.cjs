@@ -34,7 +34,7 @@ console.log("PASS bulk selection, dates, holds, partial hours, fixed days, PHW a
   window.applied=[];BULKUI.render(document.querySelector("#root"),{snapshot:()=>structuredClone(demo),apply:(changes,reason)=>applied.push({changes,reason})});
  },{p,day});
  await page.locator("details").evaluate(x=>x.open=true);
- await page.locator("[data-bulk-all]").click();await page.locator("[data-bulk-preview]").click();
+ await page.locator("[data-bulk-all]").click();await page.locator('[data-bulk="match"]').selectOption("PH");await page.locator('[data-bulk="status"]').selectOption("PHW");await page.locator('[data-bulk="reason"]').fill("Synthetic holiday check");await page.locator("[data-bulk-preview]").click();
  assert.equal(await page.locator("[data-bulk-apply]").count(),1);
  await page.evaluate(()=>demo.people[0].values["2026-09-24"]="S");
  await page.locator("[data-bulk-apply]").click();assert.equal(await page.evaluate(()=>applied.length),0);

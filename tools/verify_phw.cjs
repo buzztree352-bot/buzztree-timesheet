@@ -13,7 +13,7 @@ function verifyPhw(html) {
     {d:"2026-09-26",w:"Sa",lbl:"26 Sep",def:"PH",lock:false}
   ]};
   const people=[{c:"X001",n:"Synthetic Daily",t:"Team X",fx:false},{c:"X002",n:"Synthetic Salary",t:"Team X",fx:true}];
-  const st={_ded:{X001:{l:123,w:"Synthetic loan"}}}, win={_dp:{c:"X001",iso:"2026-09-24"}};
+  const st={X001:{d:{"2026-09-25":"W"}},_ded:{X001:{l:123,w:"Synthetic loan"}}}, win={_dp:{c:"X001",iso:"2026-09-24"}};
   const fields={st:"PHW",h:"",o15:"",o2:"2"};
   const alerts=[], logs=[];let saves=0;
   const doc={createElement:()=>({}),querySelector:()=>({querySelector:sel=>({value:fields[sel.match(/data-dp="([^"]+)/)[1]]})})};
