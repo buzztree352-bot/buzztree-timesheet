@@ -37,7 +37,8 @@ function show(action,beforeProceed){
   const gate=beforeProceed&&beforeProceed();if(gate){d.querySelector('#employmentError').textContent=gate;return}
   const reasons=exceptions.map((x,i)=>({x,reason:(d.querySelector('[data-review="'+i+'"]')?.value||'').trim()}));
   if(reasons.some(r=>r.reason.length<8)){d.querySelector('#employmentError').textContent='Record a meaningful review for every exception before continuing.';return}
-  if(reasons.length){st._employmentReview=st._employmentReview||{};reasons.forEach(({x,reason})=>{st._employmentReview[x.code]={fingerprint:x.fingerprint,reason,at:new Date().toISOString(),by:user.email};logEdit(x.code,'EMPLOYMENT-REVIEW','',reason,x.reasons.join('; '))});save()}
+  const changed=reasons.filter(({x,reason})=>savedReason(x)!==reason);
+  if(changed.length){st._employmentReview=st._employmentReview||{};changed.forEach(({x,reason})=>{st._employmentReview[x.code]={fingerprint:x.fingerprint,reason,at:new Date().toISOString(),by:user.email};logEdit(x.code,'EMPLOYMENT-REVIEW','',reason,x.reasons.join('; '))});save()}
   d.close();if(typeof cur==='undefined'||cur!=="__EMP__")renderList();if(action)action();
  };
 }

@@ -39,3 +39,25 @@ test('status check preserves an open employee form and prefills a matching prior
  const x=assess(roster,[{eid:'0',...master[0]}],period)[0];h.context.st._employmentReview={TEST01:{fingerprint:x.fingerprint,reason:'Checked <final pay> carefully'}};
  await h.review.guard();assert.equal(renders,0);assert.match(h.dialogs[0].innerHTML,/Checked &lt;final pay&gt; carefully/);assert.equal(h.saved(),0);
 });
+
+test('retrying with the same exception review does not queue another cloud write',async()=>{
+ const master=[{code:'TEST01',status:'inactive',end:'2026-11-02'}],h=harness(master);
+ let exported=0,logged=0;h.context.logEdit=()=>logged++;
+ const proceed=async reason=>{
+  await h.review.guard(()=>exported++);
+  h.dialogs.at(-1).querySelector('[data-review="0"]').value=reason;
+  h.nodes['#employmentProceed'].onclick();
+ };
+ const previous='Final pay checked against the confirmed leaving record';
+ await proceed(previous);
+ const savedFirst=h.context.st._employmentReview.TEST01;
+ await proceed('  '+previous+'  ');
+ assert.equal(exported,2);assert.equal(h.saved(),1);assert.equal(logged,1);
+ assert.equal(h.context.st._employmentReview.TEST01,savedFirst);
+ master[0].end='2026-11-03';
+ await proceed(previous);
+ assert.equal(exported,3);assert.equal(h.saved(),2);assert.equal(logged,2);
+ assert.notEqual(h.context.st._employmentReview.TEST01.fingerprint,savedFirst.fingerprint);
+ await proceed('Adjusted after checking the second leaving record');
+ assert.equal(exported,4);assert.equal(h.saved(),3);assert.equal(logged,3);
+});
