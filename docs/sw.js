@@ -1,6 +1,7 @@
 /* Buzztree Timesheet — service worker (Contractor-Companion pattern: offline-first app shell) */
-const CACHE_VERSION="bt-ts-v15-explicit-attendance";
+const CACHE_VERSION="bt-ts-v16-periods-and-backups";
 const CORE=[
+"./backup-core.js?v=records1","./payroll-backups.js?v=records1","./payroll-backups.css?v=records1",
 "./","./index.html","./config.js","./emp-core.js","./employees.js","./bulk-core.js","./bulk-attendance.js?v=att1","./run-holidays.js","./payroll-workspace.js?v=att1","./payroll-workspace.css","./payroll-status.css","./roster-recovery.js","./employment-review.js?v=att1","./payprint-core.js","./payprint-pdf.js","./payprint.js?v=att1","./vendor/pdf-lib.min.js","./vendor/pdf.mjs","./vendor/pdf.worker.mjs","./manifest.webmanifest",
 "https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js",
 "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js",

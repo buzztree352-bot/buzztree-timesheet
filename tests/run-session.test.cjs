@@ -10,7 +10,7 @@ function harness(){
  document:{getElementById:id=>nodes[id]||(nodes[id]={textContent:'',dataset:{},style:{},hidden:true})},
  localStorage:{getItem:k=>cache.has(k)?cache.get(k):null,setItem:(k,v)=>cache.set(k,v)},
  navigator:{onLine:true},window:{},setTimeout:(fn,ms)=>{const id=nextTimer++;timers.set(id,{fn,ms});return id},clearTimeout:id=>timers.delete(id),
- renderTabs(){},renderList(){},snapUI(){},paintPeriod(){},renderAuth(){},ffile(){},fileStatus(){},alert(){},
+ renderTabs(){},renderList(){},snapUI(){},paintPeriod(){},paintRunContext(){},renderAuth(){},ffile(){},fileStatus(){},alert(){},
  DATA:{emps:[],standby:[],days:[]},rosterLoaded:false,rosterMissing:false,KEY:'test-run',SIGNMODE:false,
  st:{},lastSnap:null,fh:null,PERIOD:null,PERIODS:[],FALLBACK_PERIOD:{days:[]},undoStack:[],redoStack:[],cur:'__OVERVIEW__'
  });
@@ -41,7 +41,7 @@ test('late roster responses cannot replace the new run roster',async()=>{
 test('switching run resets undo and loads new roster, stale listeners ignored',async()=>{
  const h=harness();h.run('listenCloud()');const old=h.listeners[0];
  h.docs.set('roster/nov-2026',{emps:[{c:'NEW',n:'New',t:'Team B'}]});h.run('undoStack.push("old");');
- await h.run('applyPeriod({id:"nov-2026",label:"November",days:[]})');
+ await h.run('applyPeriod({id:"nov-2026",label:"November",start:"2026-11-01",end:"2026-11-01",payday:"2026-11-02",days:[{d:"2026-11-01",def:"SUN",lock:true}]})');
  assert.equal(old.closed,true);assert.equal(h.ctx.DATA.emps[0].c,'NEW');assert.equal(h.ctx.undoStack.length,0);
  h.snapshot({_ts:999,state:{wrong:true}},{},old);assert.equal(h.run('st.wrong'),undefined);
 });
