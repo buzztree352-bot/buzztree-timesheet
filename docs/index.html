@@ -115,8 +115,11 @@ footer{position:fixed;bottom:0;left:0;right:0;background:#0f2537;color:#9fb6c6;f
 <script src="payroll-workspace.js?v=att1"></script>
 <script src="roster-recovery.js"></script>
 <script src="employment-review.js?v=att1"></script>
+<script src="backup-core.js?v=records1"></script>
+<script src="payroll-backups.js?v=records1"></script>
 <link rel="stylesheet" href="payroll-workspace.css">
 <link rel="stylesheet" href="payroll-status.css">
+<link rel="stylesheet" href="payroll-backups.css?v=records1">
 <script src="payprint-core.js"></script>
 <script src="payprint-pdf.js"></script>
 <script src="payprint.js?v=att1"></script>
@@ -133,8 +136,8 @@ footer{position:fixed;bottom:0;left:0;right:0;background:#0f2537;color:#9fb6c6;f
     <span id="authBox"></span>
     <button class="btn grn" id="exCsv">⬇ Export CSV</button>
     <button class="btn" id="exCopy">⧉ Copy summary</button>
-    <button class="btn" id="exJson">💾 Backup</button>
-    <button class="btn" id="imJson">📂 Restore</button>
+    <button class="btn" id="exJson">💾 Download backup</button>
+    <button class="btn" id="imJson">📂 Compare / restore backup</button>
     <button class="btn" id="undoB" style="background:#334155">↶ Undo (0)</button>
     <button class="btn" id="redoB" style="background:#334155">↷</button>
     <button class="btn" id="linkF" style="background:#4338ca">🔗 Link autosave file</button>
@@ -151,6 +154,7 @@ footer{position:fixed;bottom:0;left:0;right:0;background:#0f2537;color:#9fb6c6;f
   <button class="mini" id="retryCloud" hidden>Retry cloud save</button>
   <button class="mini" id="reviewCloud" hidden>Review sync conflict</button>
   <button class="mini noprint" id="employmentCheck">Check employment status</button>
+  <button class="mini noprint" id="recordsB">Records &amp; backups</button>
 </div>
 <nav id="tabs" aria-label="Payroll sections"></nav>
 <main>
@@ -222,7 +226,7 @@ function withLoadTimeout(promise){
 function cloudInit(){if(!window.__FBCONFIG||!window.__FBCONFIG.apiKey){rosterError="The app connection is unavailable. Contact the office.";cloudStatus("connection unavailable","error");renderAuth();return}
  try{firebase.initializeApp(window.__FBCONFIG);FB=firebase.firestore();try{FB.enablePersistence({synchronizeTabs:true}).catch(()=>{})}catch(e){}
   firebase.auth().onAuthStateChanged(u=>{
-   if(window.PAYPRINTUI)PAYPRINTUI.clear();if(window.EMPUI){EMPUI._state.loaded=false;EMPUI._state.list=[];EMPUI._state.error=""}stopRunSession();fbUser=u;renderAuth();
+   if(window.PAYPRINTUI)PAYPRINTUI.clear();if(window.EMPUI){EMPUI._state.loaded=false;EMPUI._state.list=[];EMPUI._state.error=""}stopRunSession();fbUser=u;renderAuth();paintPeriod();
    if(u)loadPeriod();else{cloudStatus("signed out","warn");renderTabs();renderList()}
   });renderAuth();
  }catch(e){runLoadFailed(e)}}
@@ -310,10 +314,11 @@ async function reviewSyncConflict(){
  catch(e){ffile("Could not load the cloud copy for comparison. Your device copy is unchanged.",false);return}
  if(generation!==runGeneration||user!==fbUser)return;
  const dialog=document.createElement("dialog");dialog.id="syncDialog";dialog.setAttribute("aria-labelledby","syncTitle");
- dialog.innerHTML='<h2 id="syncTitle">Review unsynced changes</h2><p>Two versions of this run need review. Choosing a version replaces the whole set of payroll entries, deductions and receipts for this run; it does not merge individual changes.</p><pre id="syncComparison"></pre><p>Download both versions before choosing. The download contains payroll data; keep it in your payroll folder.</p><div class="actions"><button class="btn" id="syncDownload">Download both versions</button><button class="btn" id="syncCloud" disabled>Use cloud copy on this device</button><button class="btn grn" id="syncLocal" disabled>Use device copy for shared run</button><button class="mini" id="syncClose">Close</button></div><p id="syncMessage" role="status"></p>';
+ dialog.innerHTML='<h2 id="syncTitle">Review unsynced changes</h2><p>Two versions of this run need review. Choosing a version replaces the whole set of payroll entries, deductions and receipts for this run; it does not merge individual changes.</p><pre id="syncComparison"></pre><div id="syncDetails"></div><p>Download both versions before choosing. The download contains payroll data; keep it in your payroll folder.</p><div class="actions"><button class="btn" id="syncDownload">Download both versions</button><button class="btn" id="syncCloud" disabled>Use cloud copy on this device</button><button class="btn grn" id="syncLocal" disabled>Use device copy for shared run</button><button class="mini" id="syncClose">Close</button></div><p id="syncMessage" role="status"></p>';
  const count=x=>Object.keys(x||{}).filter(k=>!k.startsWith("_")).length;
  const time=x=>x?new Date(x).toLocaleString():"No saved changes";
  dialog.querySelector("#syncComparison").textContent=PLBL()+"\nDevice: "+count(local)+" employee records; "+time(local._ts)+"\nCloud: "+count(remote.state)+" employee records; "+time(remote._ts);
+ if(window.PayrollBackups){dialog.classList.add("backup-dialog");PayrollBackups.renderComparison(dialog.querySelector("#syncDetails"),local,remote.state||{},"Device","Cloud")}
  const message=dialog.querySelector("#syncMessage"),localButton=dialog.querySelector("#syncLocal"),cloudButton=dialog.querySelector("#syncCloud");
  dialog.querySelector("#syncClose").onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
  dialog.querySelector("#syncDownload").onclick=()=>{
@@ -400,19 +405,22 @@ function ffile(msg,ok){
 function fileStatus(msg,ok){statusText("ffile","Backup file: "+msg,ok?"ok":"warn")}
 async function writeFile(payload,handle){
  const target=handle||fh;if(!target)return;
- const snapshot=payload||{_ts:st._ts||0,period:periodMeta(),state:JSON.parse(JSON.stringify(st))};
+ const snapshot=payload||backupSnapshot("linked-file");
  try{const w=await target.createWritable();await w.write(JSON.stringify(snapshot,null,1));await w.close();
   if(target===fh)fileStatus(target.name+" saved "+new Date().toLocaleTimeString()+"; OneDrive sync is not checked here",true);
  return true;
  }catch(e){if(target===fh)fileStatus("save failed — download a backup",false);return false}
 }
+function backupSnapshot(kind){
+ return window.PayrollBackups?PayrollBackups.snapshot(kind):{_ts:st._ts||0,period:periodMeta(),state:JSON.parse(JSON.stringify(st))};
+}
 function queueWrite(){if(!fh)return;clearTimeout(wTimer);
- const payload={_ts:st._ts||0,period:periodMeta(),state:JSON.parse(JSON.stringify(st))},handle=fh;
+ const payload=backupSnapshot("linked-file"),handle=fh;
  wTimer=setTimeout(()=>writeFile(payload,handle),800);
 }
 async function linkFile(){
  if(!PERIOD){ffile("Load a payroll run before linking its backup file.",false);return}
- const run=RUNID,generation=runGeneration,payload={_ts:st._ts||0,period:periodMeta(),state:JSON.parse(JSON.stringify(st))};
+ const run=RUNID,generation=runGeneration,payload=backupSnapshot("linked-file");
  try{
   const handle=await window.showSaveFilePicker({suggestedName:PFILE()+"_Timesheet_AUTOSAVE.json",types:[{description:"JSON",accept:{"application/json":[".json"]}}]});
   try{await idbSet("fh:"+run,handle)}catch(e){}
@@ -431,7 +439,9 @@ async function reconnect(){try{
    The period is no longer baked into this file. It lives in Firestore at
    runs/_periods (the list) and runs/_current (which one is live), both inside
    the already-allowlisted "runs" collection, so no security-rule change is needed.
-   Byron sets it from the gear button; crews on ?mode=sign just follow the live run. */
+   Opening a run in the office is separate from choosing the crew signing run.
+   Crews on ?mode=sign follow _current; an office login opens the saved current-month
+   run when there is one unambiguous match. Calendar rollover never writes payroll data. */
 const WDN=["Su","Mo","Tu","We","Th","Fr","Sa"];
 const MNN=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const MFULL=["January","February","March","April","May","June","July","August","September","October","November","December"];
@@ -452,7 +462,7 @@ function PFILE(){return PERIOD?PERIOD.label.replace(/\s+/g,"_"):"run"}
 function PSUBTXT(){if(!PERIOD)return"";
  const wd=DATA.days.filter(x=>x.def==="W").length,phd=DATA.days.filter(x=>x.def==="PH");
  const ex=DATA.days.filter(x=>x.def==="R"||x.def==="NW");
- return"Period "+dmy(PERIOD.start)+" \u2192 "+dmy(PERIOD.end)+" \u00b7 "+wd+" working days"
+ return"Period "+dmy(PERIOD.start)+" \u2192 "+dmy(PERIOD.end)+" \u00b7 "+wd+" scheduled workdays"
   +(phd.length?" + "+phd.length+" public holiday"+(phd.length>1?"s":"")+" ("+phd.map(x=>x.lbl).join(", ")+", paid)":"")
   +(ex.length?" \u00b7 no work, no pay: "+ex.map(x=>x.lbl).join(", "):"")
   +" \u00b7 PAY DAY "+dmy(PERIOD.payday)}
@@ -465,7 +475,7 @@ function mkDays(start,end){const out=[];const d=new Date(start+"T12:00:00"),e=ne
    (and a restore) know which period, pay day and day grid the entries belong to. */
 function periodMeta(){const p=PERIOD||FALLBACK_PERIOD;
  return{id:p.id,label:p.label,start:p.start,end:p.end,payday:p.payday,
-  days:(p.days&&p.days.length?p.days:DATA.days).map(x=>({d:x.d,w:x.w,lbl:x.lbl,def:x.def,why:x.why||""}))}}
+  days:(p.days&&p.days.length?p.days:DATA.days).map(x=>({d:x.d,w:x.w,lbl:x.lbl,def:x.def,lock:typeof x.lock==="boolean"?x.lock:!!(DEFW[x.def]&&DEFW[x.def].lock),why:x.why||"",...(x.phPrevious?{phPrevious:{...x.phPrevious}}:{})}))}}
 function addDays(s,n){const d=new Date(s+"T12:00:00");d.setDate(d.getDate()+n);return isoOf(d)}
 function dayGap(a,b){return Math.round((new Date(b+"T12:00:00")-new Date(a+"T12:00:00"))/864e5)}
 /* Next run suggestion: starts the day after the last one ends, runs four weeks, and keeps
@@ -483,118 +493,241 @@ function markPW(days,prevPay){if(!prevPay)return[];
 function mkLabel(end){const e=new Date(end+"T12:00:00");return MFULL[e.getMonth()]+" "+e.getFullYear()}
 function mkId(end){const e=new Date(end+"T12:00:00");return MNN[e.getMonth()].toLowerCase()+"-"+e.getFullYear()}
 
-function paintPeriod(){if(!PERIOD)return;
- document.title="Buzztree \u2014 "+PERIOD.label+" Timesheet Entry (by team)";
- const h=document.getElementById("pgH1");
- if(h)h.innerHTML='Buzztree \u2014 '+PERIOD.label+' Timesheet Entry <span style="font-weight:400">\u00b7 by team</span>';
- const s=document.getElementById("pgSub");if(s)s.textContent=PSUBTXT();
- const f=document.getElementById("pgFile");if(f)f.textContent="File: "+PERIOD.label+" Payroll \u2192 Timesheet entry";}
+function paintPeriod(){
+ if(!fbUser){const rv=runViewState();rv.office="";rv.account="";rv.registryLoaded=false}
+ const label=PERIOD&&fbUser?PERIOD.label:"";
+ document.title="Buzztree \u2014 "+(label?label+" ":"")+"Timesheet Entry (by team)";
+ const h=document.getElementById("pgH1");if(h)h.textContent="Buzztree \u2014 "+(label?label+" ":"")+"Timesheet Entry \u00b7 by team";
+ const s=document.getElementById("pgSub");if(s)s.textContent=label?PSUBTXT():fbUser?"Choose or create a payroll run":"Sign in to load your saved payroll";
+ const f=document.getElementById("pgFile");if(f)f.textContent=label?"File: "+label+" Payroll \u2192 Timesheet entry":"File: Timesheet entry";
+ paintRunContext();
+}
+
+function paintRunContext(){
+ const header=document.querySelector("body > header");if(!header)return;
+ let box=document.getElementById("runContext");
+ if(!box){box=document.createElement("section");box.id="runContext";box.className="banner noprint";
+  box.style.cssText="margin:10px 16px;padding:10px 12px;line-height:1.6";box.setAttribute("aria-label","Current month and selected payroll");header.insertAdjacentElement("afterend",box)}
+ const today=saToday(),month=mkLabel(today),rv=runViewState();
+ const current=periodsInMonth(PERIODS,today),live=PERIODS.find(p=>p.id===rv.live);
+ let text="Today "+dmy(today)+" (South Africa) \u00b7 Current month: "+month;
+ let notice="",action="",target="";
+ if(!fbUser)notice=SIGNMODE?"Sign in to open the crew signing run.":"Sign in to load the saved payroll runs. Each month keeps its own records.";
+ else if(!rv.registryLoaded)notice=rosterError?"The saved payroll run list has not loaded. Retry the connection before choosing a month.":"Loading the saved payroll run list\u2026";
+ else if(SIGNMODE)notice=PERIOD?"Crew signing: "+PERIOD.label+". The office chooses this run separately from the calendar month.":"Loading the crew signing run\u2026";
+ else{
+  notice=(PERIOD?"Open here: "+PERIOD.label+". ":"")+"Crew signing: "+(live?live.label:"not set")+".";
+  if(current.length===0){notice+=" "+month+" is not set up yet. Confirm its attendance cutoff and payday to create it.";action="Set up "+month;target="setup"}
+  else if(current.length===1&&(!PERIOD||PERIOD.id!==current[0].id)){notice+=" A saved "+current[0].label+" run is available.";action="Open "+current[0].label;target=current[0].id}
+  else if(current.length>1){notice+=" More than one saved run ends this month. Choose the required run in Run / month.";action="Choose payroll run";target="setup"}
+ }
+ box.replaceChildren();
+ const top=document.createElement("strong");top.textContent=text;box.appendChild(top);
+ const detail=document.createElement("div");detail.textContent=notice;box.appendChild(detail);
+ if(action){const button=document.createElement("button");button.type="button";button.className="btn";button.style.marginTop="6px";button.textContent=action;
+  button.onclick=()=>target==="setup"?runPanel():openOfficeRun(target).catch(e=>ffile(e.message||"Could not open that run.",false));box.appendChild(button)}
+ box.dataset.tone=fbUser&&rv.registryLoaded&&!SIGNMODE&&(!PERIOD||current.length!==1||current[0].id!==PERIOD.id)?"warn":"neutral";
+ box.style.background=box.dataset.tone==="warn"?"#fffbeb":"#f0fdfa";box.style.borderColor=box.dataset.tone==="warn"?"#fcd34d":"#99d5c8";
+}
 
 function applyPeriod(p){
+ validateSavedPeriod(p);
  stopRunSession();fh=null;fileStatus("not linked for this run",false);
- PERIOD=p;RUNID=p.id;KEY="buzz-"+p.id+"-ts-v1";DATA.days=(p.days&&p.days.length)?p.days:FALLBACK_PERIOD.days;
+ PERIOD=p;RUNID=p.id;KEY="buzz-"+p.id+"-ts-v1";DATA.days=p.days;
  try{const cached=localStorage.getItem(KEY);st=JSON.parse(cached||"{}");statusText("fsave",cached?"Device: saved copy loaded":"Device: no saved copy for this run")}catch(e){st={};statusText("fsave","Device: saved copy could not be read","error")}
  try{cur=localStorage.getItem(KEY+"-tab")||"__OVERVIEW__"}catch(e){cur="__OVERVIEW__"}
  undoStack=[];redoStack=[];lastSnap=JSON.stringify(st);paintPeriod();snapUI();renderTabs();renderList();
  if(window.showSaveFilePicker)reconnect();
  return loadRoster()}
 
+/* View preferences last only for this tab. They are never a payroll authority or a
+   replacement for the shared registry. In particular, they never write _current. */
+function runViewState(){return window.__runView||(window.__runView={live:"",office:"",account:"",registryLoaded:false})}
+function saToday(now=new Date()){
+ const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Johannesburg",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(now);
+ const value=k=>parts.find(p=>p.type===k).value;return value("year")+"-"+value("month")+"-"+value("day");
+}
+function validISO(s){return typeof s==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s+"T12:00:00Z"))&&new Date(s+"T12:00:00Z").toISOString().slice(0,10)===s}
+function periodsInMonth(list,today){return list.filter(p=>p&&validISO(p.end)&&p.end.slice(0,7)===today.slice(0,7))}
+function selectPeriod(list,liveId,signOnly,today,officeId){
+ const live=list.find(p=>p.id===liveId);if(signOnly)return live||null;
+ const requested=list.find(p=>p.id===officeId);if(requested)return requested;
+ const current=periodsInMonth(list,today);if(current.length===1)return current[0];
+ if(live)return live;
+ const dated=list.filter(p=>p&&validISO(p.end)).slice().sort((a,b)=>b.end.localeCompare(a.end));
+ return dated.find(p=>p.end<=today)||dated.at(-1)||null;
+}
+function validateSavedPeriod(p){
+ if(!p||typeof p.id!=="string"||!p.id||typeof p.label!=="string"||!p.label||!validISO(p.start)||!validISO(p.end)||!validISO(p.payday)||p.end<p.start)throw new Error("This payroll run has incomplete dates. Review Run / month before entering attendance.");
+ const expected=Math.round((Date.parse(p.end+"T12:00:00Z")-Date.parse(p.start+"T12:00:00Z"))/864e5)+1;
+ if(expected>400||!Array.isArray(p.days)||p.days.length!==expected||p.days.some((d,i)=>!d||d.d!==new Date(Date.parse(p.start+"T12:00:00Z")+i*864e5).toISOString().slice(0,10)||!["W","PW","PH","R","NW","SUN"].includes(d.def)))throw new Error("This payroll run has no complete saved calendar. Recover its calendar before entering attendance; no older month's dates have been substituted.");
+ return p;
+}
+function requireRunChange(){
+ if(!FB||!fbUser||SIGNMODE)throw new Error("Sign in to the office view to choose a payroll run.");
+ if(cloudPending||cloudWriting||cloudConflict)throw new Error("Finish syncing or resolve this device's changes before changing payroll runs.");
+}
+async function openOfficeRun(id){
+ requireRunChange();const p=PERIODS.find(x=>x.id===id);if(!p)throw new Error("That run is not in the saved list. Reload before choosing it.");
+ validateSavedPeriod(p);runViewState().office=id;
+ await applyPeriod(p);ffile("Opened "+p.label+" here. The crew signing run is unchanged.",true);
+}
+
 async function loadPeriod(){
  if(!FB||!fbUser)return;
+ runViewState().registryLoaded=false;
  stopRunSession();rosterLoading=true;
  const generation=runGeneration,user=fbUser;
- cloudStatus("loading payroll run…");renderTabs();renderList();
+ cloudStatus("loading payroll run…");renderTabs();renderList();paintRunContext();
  try{
   const [registry,current]=await withLoadTimeout(Promise.all([
    FB.collection("runs").doc("_periods").get(),FB.collection("runs").doc("_current").get()
   ]));
   if(generation!==runGeneration||user!==fbUser)return;
-  PERIODS=(registry.exists&&registry.data().list)||[];
-  const id=current.exists&&current.data().run;
-  const p=PERIODS.find(x=>x.id===id);
-  if(!p)throw new Error("No active payroll run could be loaded. Check Run / month or retry.");
+  const list=(registry.exists&&registry.data().list)||[];
+  if(!Array.isArray(list)||list.some(x=>!x||typeof x.id!=="string")||new Set(list.map(x=>x.id)).size!==list.length)throw new Error("The payroll run list needs review. No run was selected automatically.");
+  PERIODS=list;
+  const rv=runViewState(),account=user.uid||user.email;
+  if(rv.account!==account){rv.office="";rv.account=account}
+  rv.live=(current.exists&&current.data().run)||"";rv.registryLoaded=true;
+  const p=selectPeriod(PERIODS,rv.live,SIGNMODE,saToday(),rv.office);
+  if(!p){PERIOD=null;paintPeriod();throw new Error(SIGNMODE?"No active payroll run is set for crew signing. Ask the office to choose it.":"No active payroll run could be loaded. Open Run / month to create the first run, or retry.")}
   await applyPeriod(p);
  }catch(e){if(generation===runGeneration)runLoadFailed(e)}
 }
 
 function savePeriod(p,copyFrom){
- const list=PERIODS.filter(x=>x.id!==p.id).concat([p]);
- list.sort((a,b)=>a.start<b.start?-1:1);
- return FB.collection("runs").doc("_periods").set({list:list,_ts:Date.now(),by:fbUser.email,at:new Date().toISOString()})
-  .then(()=>{PERIODS=list;return FB.collection("runs").doc("_current").set({run:p.id,by:fbUser.email,at:new Date().toISOString()})})
-  .then(()=>{if(!copyFrom||copyFrom===p.id)return null;
-    return FB.collection("roster").doc(p.id).get().then(d=>{
-      if(d.exists&&(d.data().emps||[]).length)return null;
-      /* People come from the permanent employee file when it exists (team moves, new codes, leavers all carried);
-         otherwise last month's roster is copied as before. The standby list is still copied from last month. */
-      const fromFile=window.EMPUI?EMPUI.rosterForNewRun():Promise.resolve(null);
-      return Promise.all([fromFile,FB.collection("roster").doc(copyFrom).get()]).then(([emps,s])=>{
-        if(!emps&&!s.exists)return null;const j=s.exists?s.data():{};
-        return FB.collection("roster").doc(p.id).set({emps:emps||j.emps||[],standby:j.standby||[],by:fbUser.email,at:new Date().toISOString(),
-          copiedFrom:copyFrom,peopleFrom:emps?"employee file":"previous roster"})})})})}
+ return persistNewPeriod(p,copyFrom);
+}
+async function persistNewPeriod(p,copyFrom){
+ requireRunChange();validateSavedPeriod(p);
+ const generation=runGeneration,user=fbUser,run=RUNID;
+ const fromFile=copyFrom&&window.EMPUI?await EMPUI.rosterForNewRun():null;
+ const registryRef=FB.collection("runs").doc("_periods"),rosterRef=FB.collection("roster").doc(p.id),entriesRef=FB.collection("runs").doc(p.id);
+ const saved=await FB.runTransaction(async tx=>{
+  const registry=await tx.get(registryRef),roster=await tx.get(rosterRef),entries=await tx.get(entriesRef);
+  const source=copyFrom?await tx.get(FB.collection("roster").doc(copyFrom)):null;
+  requireRunChange();if(generation!==runGeneration||fbUser!==user||RUNID!==run)throw new Error("The account or open run changed. Reopen Run / month.");
+  const data=registry.exists?registry.data():{},list=data.list||[];
+  if(!Array.isArray(list))throw new Error("The payroll run list needs review before creating another month.");
+  if(list.some(x=>x.id===p.id))throw new Error(p.label+" already exists. Open its saved run; creating a month never overwrites earlier dates or entries.");
+  if((roster.exists&&(roster.data().emps||[]).length)||(entries.exists&&Object.keys(entries.data().state||{}).some(k=>k!=="_ts")))throw new Error("Saved data already exists for this run. Recover its registry entry before creating it again.");
+  const by=user.email,at=new Date().toISOString(),period={...p,by,at},next=list.concat([period]).sort((a,b)=>a.start.localeCompare(b.start));
+  if(copyFrom){
+   if(!list.some(x=>x.id===copyFrom))throw new Error("The selected previous run is no longer in the saved list.");
+   const previous=source&&source.exists?source.data():{},emps=fromFile||previous.emps;
+   if(!Array.isArray(emps)||!emps.length)throw new Error("No crew list was available to carry forward. Reload the earlier run, or create this run without copying its crew.");
+   tx.set(rosterRef,{emps,standby:Array.isArray(previous.standby)?previous.standby:[],by,at,copiedFrom:copyFrom,peopleFrom:fromFile?"employee file":"previous roster"});
+  }
+  tx.set(registryRef,{...data,list:next,_ts:Date.now(),by,at});
+  return {list:next,period};
+ });
+ if(generation===runGeneration&&fbUser===user){PERIODS=saved.list;paintRunContext()}
+ return saved.period;
+}
+async function setLiveSigningRun(id){
+ requireRunChange();const generation=runGeneration,user=fbUser,run=RUNID,rv=runViewState(),expected=rv.live;
+ const currentRef=FB.collection("runs").doc("_current"),registryRef=FB.collection("runs").doc("_periods");
+ const result=await FB.runTransaction(async tx=>{
+  const registry=await tx.get(registryRef),current=await tx.get(currentRef),roster=await tx.get(FB.collection("roster").doc(id));
+  requireRunChange();if(generation!==runGeneration||fbUser!==user||RUNID!==run)throw new Error("The account or open run changed. Reopen Run / month.");
+  const list=registry.exists&&registry.data().list||[],matches=list.filter(p=>p.id===id);
+  if(matches.length!==1)throw new Error("That run is no longer in the saved list. Reload before choosing it.");
+  validateSavedPeriod(matches[0]);
+  if(!roster.exists||!Array.isArray(roster.data().emps)||!roster.data().emps.length)throw new Error("Prepare this run's crew list before making it available for signing.");
+  const live=current.exists&&current.data().run||"";
+  if(live!==expected)throw new Error("The crew signing run changed on another device. Reload and review it before switching.");
+  if(live!==id)tx.set(currentRef,{run:id,by:user.email,at:new Date().toISOString()});
+  return {period:matches[0],list};
+ });
+ if(generation===runGeneration&&fbUser===user){rv.live=id;PERIODS=result.list;paintRunContext()}
+ return result.period;
+}
 
 /* ---- the setup panel ---- */
+function runEscape(text){return String(text==null?"":text).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function newRunSource(list,today){
+ const saved=list.filter(p=>p&&validISO(p.end)).slice().sort((a,b)=>b.end.localeCompare(a.end));
+ return periodsInMonth(list,today).length?saved[0]||null:saved.find(p=>p.end<today.slice(0,7)+"-01")||null;
+}
 function rsPaint(){const g=document.getElementById("rsGrid");if(!g)return;
  if(!SETUP||!SETUP.days.length){g.innerHTML='<div style="font-size:12px;color:#94a3b8">Pick the three dates above, then press <b>Generate days</b>.</div>';return}
- let h='<div style="font-size:12px;color:#94a3b8;margin-bottom:6px">Tap a day to cycle it: <b>W</b> worked \u2192 <b>PW</b> payweekend \u2192 <b>PH</b> public holiday \u2192 <b>R</b> rain \u2192 <b>NW</b> not worked \u2192 <b>SUN</b>. Tap \u270e to reword the reason.</div><div style="display:flex;flex-wrap:wrap;gap:5px">';
+ let h='<div style="font-size:12px;color:#475569;margin-bottom:6px">Set the planned calendar: <b>W</b> scheduled work \u2192 <b>PW</b> payweekend \u2192 <b>PH</b> public holiday \u2192 <b>R</b> rain \u2192 <b>NW</b> not worked \u2192 <b>SUN</b>. Tap \u270e to reword the reason. Employee attendance is recorded separately.</div><div style="display:flex;flex-wrap:wrap;gap:5px">';
  SETUP.days.forEach((d,i)=>{
-  h+='<div style="text-align:center;font-size:10.5px"><button class="mini '+d.def+'" data-rsd="'+i+'" title="'+(d.why||"worked")+'" style="min-width:58px;padding:3px 4px;line-height:1.25">'+d.w+" "+d.lbl+'<br><b>'+d.def+'</b></button>'
+  h+='<div style="text-align:center;font-size:10.5px"><button type="button" class="mini '+d.def+'" data-rsd="'+i+'" title="'+runEscape(d.why||"scheduled work")+'" style="min-width:58px;padding:3px 4px;line-height:1.25">'+runEscape(d.w+" "+d.lbl)+'<br><b>'+d.def+'</b></button>'
    +(d.def==="W"?"":'<br><button class="mini" data-rsw="'+i+'" style="background:#334155;color:#fff;padding:0 5px;margin-top:1px">\u270e</button>')+'</div>'});
  h+='</div>';
  const wd=SETUP.days.filter(x=>x.def==="W").length,ph=SETUP.days.filter(x=>x.def==="PH").length;
- if(SETUP.pwNote)h+='<div style="margin-top:7px;font-size:11.5px;color:#fcd34d">'+SETUP.pwNote+'</div>';
- h+='<div style="margin-top:9px;font-size:12.5px;color:#e2e8f0"><b>'+wd+'</b> working days \u00b7 <b>'+ph+'</b> public holiday(s) \u00b7 '+SETUP.days.length+' days in the period</div>';
+ if(SETUP.pwNote)h+='<div style="margin-top:7px;font-size:11.5px;color:#854d0e">'+runEscape(SETUP.pwNote)+'</div>';
+ h+='<div style="margin-top:9px;font-size:12.5px"><b>'+wd+'</b> scheduled workdays \u00b7 <b>'+ph+'</b> public holiday(s) \u00b7 '+SETUP.days.length+' days in the period</div>';
  g.innerHTML=h}
 
 function runPanel(){
- if(cloudPending||cloudWriting||cloudConflict){ffile("Finish syncing this run or download a backup and resolve its device changes before switching runs.",false);return}
- if(!fbUser){alert("Sign in first \u2014 the run config lives in the cloud so every phone gets the same one.");return}
+ try{requireRunChange()}catch(e){ffile(e.message,false);return}
  const old=document.getElementById("runOv");if(old)old.remove();
- const p=PERIOD||FALLBACK_PERIOD;
+ const today=saToday(),month=mkLabel(today),rv=runViewState(),source=newRunSource(PERIODS,today);
+ const generation=runGeneration,user=fbUser,run=RUNID;
  SETUP={days:[],pwNote:""};
- const nx=nextSuggest(p)||{start:"",end:"",payday:""};
- const ov=document.createElement("div");ov.id="runOv";ov.className="noprint";
- ov.style.cssText="position:fixed;inset:0;background:rgba(6,17,28,.9);z-index:300;overflow:auto;padding:18px";
- const inp="background:#0b1b2b;color:#e2e8f0;border:1px solid #1e3a52;border-radius:5px;padding:5px 7px;font-size:13px";
- let opts="";PERIODS.forEach(x=>{opts+='<option value="'+x.id+'"'+(x.id===p.id?" selected":"")+'>'+x.label+"</option>"});
- if(!opts)opts='<option value="'+p.id+'">'+p.label+"</option>";
- ov.innerHTML='<div style="max-width:920px;margin:0 auto;background:#0f2537;border:1px solid #1e3a52;border-radius:10px;padding:16px;color:#e2e8f0">'
-  +'<h2 style="margin:0 0 3px;font-size:17px">Run / month setup</h2>'
-  +'<div style="font-size:12px;color:#94a3b8;margin-bottom:12px">Live run: <b style="color:#fff">'+p.label+'</b> \u00b7 '+dmy(p.start)+' \u2192 '+dmy(p.end)+' \u00b7 pay '+dmy(p.payday)+'</div>'
-  +'<div style="font-size:13px;font-weight:700;margin-bottom:6px">Start a new month</div>'
-  +'<div style="font-size:11.5px;color:#fcd34d;margin-bottom:6px">Dates below are a suggestion (day after '+p.label+' ends, four weeks, same pay-day gap). Check them against the pay calendar before generating.</div>'
+ const ov=document.createElement("dialog");ov.id="runOv";ov.className="noprint";ov.setAttribute("aria-labelledby","rsTitle");
+ ov.style.cssText="width:min(920px,calc(100% - 24px));max-height:calc(100vh - 28px);overflow:auto;padding:18px;border:1px solid #dbe2ea;border-radius:12px;background:#fff;color:#1a2733";
+ const inp="background:#fff;color:#1a2733;border:1px solid #94a3b8;border-radius:5px;padding:7px;font-size:14px;max-width:100%";
+ const sorted=PERIODS.slice().sort((a,b)=>String(b.end).localeCompare(String(a.end)));
+ const opts=sorted.map(x=>'<option value="'+runEscape(x.id)+'"'+(PERIOD&&x.id===PERIOD.id?" selected":"")+'>'+runEscape(x.label)+"</option>").join("");
+ ov.innerHTML='<div style="display:flex;align-items:center;gap:12px"><h2 id="rsTitle" style="flex:1;font-size:19px">Payroll runs</h2><button type="button" class="mini" id="rsX">Close</button></div>'
+  +'<p style="margin:7px 0 12px">Today '+runEscape(dmy(today))+' (South Africa) \u00b7 Current month: <b>'+runEscape(month)+'</b></p>'
+  +'<p id="rsLiveMeta" style="margin-bottom:12px"></p>'
+  +'<section aria-labelledby="rsOpenTitle"><h3 id="rsOpenTitle" style="font-size:15px">Open a saved run</h3>'
+  +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0"><label for="rsSel">Payroll run</label><select id="rsSel" style="'+inp+'">'+opts+'</select><button type="button" class="btn" id="rsGo">Open selected run</button></div>'
+  +'<p id="rsSelectedDates" style="font-size:12px;color:#475569"></p>'
+  +'<p style="font-size:12px;margin:6px 0">Opening a saved run changes this screen only. Each run keeps its own attendance, deductions, receipts and uploads.</p>'
+  +'<button type="button" class="mini" id="rsLive" style="margin:5px 0">Make selected run live for crew signing</button>'
+  +'<p style="font-size:12px;color:#475569">Use this when the crew should receive and sign for that run\u2019s payslips.</p></section>'
+  +'<details id="rsNew" style="margin-top:18px;border-top:1px solid #dbe2ea;padding-top:12px"'+(!periodsInMonth(PERIODS,today).length?' open':"")+'><summary style="cursor:pointer;font-size:15px;font-weight:700">Create a new payroll run</summary>'
+  +'<p style="margin:9px 0;font-size:13px">'+(source?'Suggested start: the day after '+runEscape(source.label)+' ends ('+runEscape(dmy(source.end))+'). Check this date. ':"")+'Enter the actual attendance cutoff and payday; these are not guessed from today\u2019s date.</p>'
   +'<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:11px">'
-  +'<label style="font-size:11.5px;color:#94a3b8">Period starts<br><input type="date" id="rsS" value="'+nx.start+'" style="'+inp+'"></label>'
-  +'<label style="font-size:11.5px;color:#94a3b8">Period ends<br><input type="date" id="rsE" value="'+nx.end+'" style="'+inp+'"></label>'
-  +'<label style="font-size:11.5px;color:#94a3b8">Pay day<br><input type="date" id="rsP" value="'+nx.payday+'" style="'+inp+'"></label>'
-  +'<button class="btn" id="rsGen" style="background:#0f766e">Generate days</button></div>'
+  +'<label style="font-size:12px">Period starts<br><input type="date" id="rsS" value="'+(source?addDays(source.end,1):"")+'" style="'+inp+'"></label>'
+  +'<label style="font-size:12px">Attendance cutoff (last included day)<br><input type="date" id="rsE" style="'+inp+'"></label>'
+  +'<label style="font-size:12px">Pay day<br><input type="date" id="rsP" style="'+inp+'"></label>'
+  +'<button type="button" class="btn" id="rsGen">Generate days</button></div><p id="rsMonthPreview" style="font-size:12px;margin-bottom:8px"></p>'
   +'<div id="rsGrid"></div>'
   +'<div style="margin-top:13px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">'
-  +'<label style="font-size:12px"><input type="checkbox" id="rsCopy" checked> carry the crew list forward from <b>'+p.label+'</b></label>'
-  +'<button class="btn grn" id="rsSave">Save &amp; make this the live run</button></div>'
-  +'<div style="margin-top:15px;border-top:1px solid #1e3a52;padding-top:11px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
-  +'<span style="font-size:12px;color:#94a3b8">Or switch to an existing run:</span>'
-  +'<select id="rsSel" style="'+inp+'">'+opts+'</select>'
-  +'<button class="btn" id="rsGo" style="background:#1d4e6b">Switch</button>'
-  +'<span style="flex:1"></span><button class="btn" id="rsX" style="background:#334155">Close</button></div>'
-  +'<div style="margin-top:10px;font-size:11.5px;color:#94a3b8">Each run keeps its own entries, roster, signatures and uploads. Switching never touches another month. Crews on the sign-only link always follow the live run.</div>'
-  +'</div>';
- document.body.appendChild(ov);
- document.getElementById("rsX").onclick=()=>ov.remove();
+  +'<label style="font-size:12px"><input type="checkbox" id="rsCopy"'+(source?' checked':' disabled')+'> Carry the crew list forward'+(source?' from <b>'+runEscape(source.label)+'</b>':"")+'</label>'
+  +'<button type="button" class="btn grn" id="rsSave">Create run &amp; open</button></div>'
+  +'<p style="font-size:12px;color:#475569;margin-top:8px">Review joiners, leavers and team changes before entering attendance. Creating a run leaves the crew signing link on its current run.</p></details>'
+  +'<p id="rsStatus" role="status" aria-live="polite" style="margin-top:12px"></p>';
+ document.body.appendChild(ov);const status=ov.querySelector("#rsStatus");let busy=false;
+ const guard=()=>{requireRunChange();if(generation!==runGeneration||fbUser!==user||RUNID!==run)throw new Error("The account or open run changed. Close and reopen this panel.")};
+ function paintSelection(){
+  const selected=PERIODS.find(x=>x.id===ov.querySelector("#rsSel").value),live=PERIODS.find(x=>x.id===runViewState().live);
+  ov.querySelector("#rsLiveMeta").textContent="Open here: "+(PERIOD?PERIOD.label:"none")+". Crew signing: "+(live?live.label:"not set")+".";
+  ov.querySelector("#rsSelectedDates").textContent=selected?dmy(selected.start)+" \u2192 "+dmy(selected.end)+" \u00b7 Pay day "+dmy(selected.payday):"No saved runs yet.";
+  ov.querySelector("#rsGo").disabled=busy||!selected;
+  ov.querySelector("#rsLive").disabled=busy||!selected||selected.id===runViewState().live;
+ }
+ function setBusy(value){busy=value;ov.querySelectorAll("input,select,button").forEach(el=>el.disabled=value);if(!source)ov.querySelector("#rsCopy").disabled=true;paintSelection()}
+ ov.querySelector("#rsX").onclick=()=>ov.close();ov.onclose=()=>ov.remove();ov.addEventListener("cancel",ev=>{if(busy)ev.preventDefault()});
+ ov.querySelector("#rsSel").onchange=paintSelection;
+ ov.querySelector("#rsE").oninput=()=>{const end=ov.querySelector("#rsE").value;ov.querySelector("#rsMonthPreview").textContent=validISO(end)?"Payroll month: "+mkLabel(end):""};
  document.getElementById("rsGen").onclick=()=>{
   const s=document.getElementById("rsS").value,e=document.getElementById("rsE").value;
-  if(!s||!e){alert("Pick the start and end dates first.");return}
-  if(e<s){alert("The end date is before the start date.");return}
+  try{guard()}catch(error){status.textContent=error.message;return}
+  if(!validISO(s)||!validISO(e)||e<s||dayGap(s,e)>=400){status.textContent="Choose valid start and cutoff dates in order, with at most 400 days.";return}
   SETUP.days=mkDays(s,e);
-  const pw=(p.payday&&p.payday<e)?markPW(SETUP.days,p.payday):[];
-  SETUP.pwNote=pw.length?"Payweekend after "+p.label+"'s pay day ("+dmy(p.payday)+") marked PW: "+pw.join(", ")+". Tap to change.":"";
-  rsPaint()};
- document.getElementById("rsGo").onclick=()=>{
+  const pw=(source&&source.payday&&source.payday<e)?markPW(SETUP.days,source.payday):[];
+  SETUP.pwNote=pw.length?"Suggested payweekend after "+source.label+"'s payday: "+pw.join(", ")+". Check it against the paper records and tap to change.":"";
+  status.textContent="Check the generated calendar, including public holidays and non-working days.";rsPaint()};
+ document.getElementById("rsGo").onclick=async()=>{
   const id=document.getElementById("rsSel").value;
-  const t=PERIODS.filter(x=>x.id===id)[0];if(!t){alert("That run isn\'t saved yet.");return}
-  FB.collection("runs").doc("_current").set({run:id,by:fbUser.email,at:new Date().toISOString()})
-   .then(()=>{ov.remove();applyPeriod(t);ffile("Loading "+t.label+"…",true)})
-   .catch(err=>alert("Switch failed: "+err.code))};
+  try{guard();setBusy(true);await openOfficeRun(id);ov.close()}catch(error){status.textContent=error.message||"Could not open that run.";setBusy(false)};
+ };
+ document.getElementById("rsLive").onclick=async()=>{
+  const id=document.getElementById("rsSel").value,target=PERIODS.find(x=>x.id===id);if(!target)return;
+  try{
+   guard();if(!confirm("Use "+target.label+" for crew payslip signing?\n\nThe sign-only link will open this run for every device on its next load. The payroll run open in the office stays unchanged."))return;
+   setBusy(true);await setLiveSigningRun(id);status.textContent=target.label+" is now the crew signing run.";
+  }catch(error){status.textContent=error.message||"The signing change was not confirmed. Reload before retrying."}
+  finally{setBusy(false)}
+ };
  ov.addEventListener("click",ev=>{
   const a=ev.target.closest("[data-rsd]");
   if(a){const i=+a.getAttribute("data-rsd"),d=SETUP.days[i];
@@ -604,22 +737,26 @@ function runPanel(){
   if(b){const i=+b.getAttribute("data-rsw"),d=SETUP.days[i];
    const t=prompt("Reason for "+d.w+" "+d.lbl+" ("+d.def+") \u2014 this shows on the card and the printed register:",d.why||"");
    if(t!==null){d.why=t;rsPaint()}return}});
- document.getElementById("rsSave").onclick=()=>{
+ document.getElementById("rsSave").onclick=async()=>{
+  let created=null;
+  try{
+  guard();
   const s=document.getElementById("rsS").value,e=document.getElementById("rsE").value,pd=document.getElementById("rsP").value;
-  if(!s||!e||!pd){alert("Pick the start, end and pay day.");return}
-  if(!SETUP.days.length){alert("Press Generate days first, then set any holidays or no-pay days.");return}
-  if(SETUP.days[0].d!==s||SETUP.days.at(-1).d!==e){alert("Dates changed. Press Generate days again and check holiday and no-pay settings before saving.");return}
-   const np={id:mkId(e),label:mkLabel(e),start:s,end:e,payday:pd,days:SETUP.days,by:fbUser.email,at:new Date().toISOString()};
-  const clash=PERIODS.filter(x=>x.id===np.id)[0];
-  if(clash&&!confirm("A run called \""+np.label+"\" already exists ("+dmy(clash.start)+" \u2192 "+dmy(clash.end)+").\n\nOverwrite its dates and day grid? Entries already captured are kept."))return;
+  if(!validISO(s)||!validISO(e)||!validISO(pd)){status.textContent="Enter the start, attendance cutoff and pay day.";return}
+  if(!SETUP.days.length){status.textContent="Generate the calendar first, then check holidays and non-working days.";return}
+  if(SETUP.days[0].d!==s||SETUP.days.at(-1).d!==e){status.textContent="Dates changed. Generate the calendar again and check it before saving.";return}
+  const np={id:mkId(e),label:mkLabel(e),start:s,end:e,payday:pd,days:SETUP.days};validateSavedPeriod(np);
+  if(PERIODS.some(x=>x.id===np.id)){status.textContent=np.label+" already exists. Open it from the saved runs above; it will not be overwritten.";return}
   const wd=SETUP.days.filter(x=>x.def==="W").length;
-  if(!confirm(np.label+"\n"+dmy(s)+" \u2192 "+dmy(e)+"\nPay "+dmy(pd)+"\n"+wd+" working days\n\nMake this the live run for every device?"))return;
-  const btn=document.getElementById("rsSave");btn.disabled=true;btn.textContent="saving\u2026";
-  savePeriod(np,document.getElementById("rsCopy").checked?p.id:null)
-   .then(()=>{applyPeriod(np);ov.remove();ffile(np.label+" is now the live run \u2713",true);
-     alert(np.label+" is live.\n\nEvery signed-in device picks it up on next load. Earlier months stay exactly as they are.")})
-   .catch(err=>{btn.disabled=false;btn.textContent="Save & make this the live run";alert("Save failed: "+err.code+"\n\nNothing was changed.")})};
+  if(!confirm("Create "+np.label+"?\n"+dmy(s)+" \u2192 "+dmy(e)+"\nPay day "+dmy(pd)+"\n"+wd+" scheduled workdays\n\nThe crew signing run stays unchanged."))return;
+  const copyFrom=document.getElementById("rsCopy").checked&&source?source.id:null;setBusy(true);status.textContent="Creating the payroll run\u2026";
+  created=await savePeriod(np,copyFrom);guard();await openOfficeRun(created.id);ov.close();
+  ffile(created.label+" created and opened. Review the crew before capturing attendance. Crew signing is unchanged.",true);
+  }catch(error){status.textContent=created?created.label+" was created. Reopen it from the saved list. "+(error.message||""):(error.message||"The save was not confirmed. Reload the saved runs before retrying.");setBusy(false)}
+ };
+ paintSelection();ov.showModal();(PERIODS.length?ov.querySelector("#rsSel"):ov.querySelector("#rsS")).focus();
 }
+document.addEventListener("DOMContentLoaded",()=>{paintPeriod();window.addEventListener("focus",paintRunContext);document.addEventListener("visibilitychange",()=>{if(!document.hidden)paintRunContext()})});
 /* ================= end run config ================= */
 
 const CY=["W","A","S","L","F"];
@@ -1174,12 +1311,10 @@ $("#exCsv").onclick=()=>officialPayroll(()=>{const csv=[HDR,...rows()].map(r=>r.
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["﻿"+csv],{type:"text/csv"}));a.download=PFILE()+"_Timesheet_Entry_EXPORT_"+new Date().toISOString().slice(0,10)+".csv";a.click()});
 $("#exCopy").onclick=()=>officialPayroll(()=>{const t=[HDR.slice(0,14),...rows().map(r=>r.slice(0,14))].map(r=>r.join("\t")).join("\n");return copyPayrollText(t,"Summary copied")});
 $("#employmentCheck").hidden=SIGNMODE;$("#employmentCheck").onclick=()=>EmploymentReview.guard();
-$("#exJson").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(Object.assign({},st,{_period:periodMeta()}))],{type:"application/json"}));a.download=PFILE()+"_timesheet_backup.json";a.click()};
+$("#exJson").onclick=()=>PayrollBackups.downloadCurrent();
 $("#imJson").onclick=()=>$("#jfile").click();
-$("#jfile").onchange=ev=>{const f=ev.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{let j;try{j=JSON.parse(r.result)}catch(e){alert("Not a valid backup");return}
- const bp=j._period;delete j._period;
- if(bp&&PERIOD&&bp.id!==PERIOD.id&&!confirm("This backup is for "+bp.label+" ("+dmy(bp.start)+" → "+dmy(bp.end)+"),\nbut the live run is "+PERIOD.label+".\n\nLoad it into "+PERIOD.label+" anyway?"))return;
- st=j;save();renderTabs();renderList()};r.readAsText(f)};
+$("#jfile").onchange=ev=>{const f=ev.target.files[0];ev.target.value="";if(f)PayrollBackups.inspectFile(f)};
+$("#recordsB").hidden=SIGNMODE;$("#recordsB").onclick=()=>PayrollBackups.openRecords();
 $("#reset").onclick=()=>{if(confirm("Wipe ALL entered days/tallies/notes for "+PLBL()+"?")){st={};save();renderTabs();renderList()}};
 function undoAct(){if(!undoStack.length)return;redoStack.push(JSON.stringify(st));st=JSON.parse(undoStack.pop());lastSnap=JSON.stringify(st);save(true);renderTabs();renderList()}
 function redoAct(){if(!redoStack.length)return;undoStack.push(JSON.stringify(st));st=JSON.parse(redoStack.pop());lastSnap=JSON.stringify(st);save(true);renderTabs();renderList()}
@@ -1201,7 +1336,7 @@ if(window.PayrollWorkspace)PayrollWorkspace.init();
 lastSnap=JSON.stringify(st);snapUI();cloudInit();
 renderTabs();renderList();
 // ---- Companion-style offline-first (PWA): app shell cached, cold-start works in a dead zone ----
-const APP_VERSION="runs-v28-explicit-attendance";
+const APP_VERSION="runs-v29-periods-and-backups";
 if("serviceWorker" in navigator&&location.protocol==="https:"){
  navigator.serviceWorker.register("sw.js").then(reg=>{
   reg.addEventListener("updatefound",()=>{const w=reg.installing;if(!w)return;
