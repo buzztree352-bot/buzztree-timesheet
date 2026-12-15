@@ -310,3 +310,15 @@ test('a local edit made while the restore commit resolves is not silently overwr
  assert.ok(after.cloudPending||after.cloudConflict,'the surviving local copy must remain explicitly unsynced');
  assert.equal(after.commits.length,1,'the already committed restore must remain recoverable');
 });
+
+test('optional unset form fields do not break backup download or comparison',async t=>{
+ const page=await fixture(t);
+ const result=await page.evaluate(()=>{
+  st._emp={TEST001:{n:'Synthetic name',hide:undefined,why:undefined}};
+  const backup=PayrollBackups.snapshot('download');
+  const choice=BackupCore.inspect(backup).choices[0],host=document.createElement('section');
+  const diff=PayrollBackups.renderComparison(host,st,choice.state,'Open run','Backup');
+  return {match:diff.sameContent,name:backup.state._emp.TEST001.n,hasUndefined:Object.hasOwn(backup.state._emp.TEST001,'hide'),sourceUnchanged:Object.hasOwn(st._emp.TEST001,'hide')};
+ });
+ assert.equal(result.match,true);assert.equal(result.name,'Synthetic name');assert.equal(result.hasUndefined,false);assert.equal(result.sourceUnchanged,true);
+});

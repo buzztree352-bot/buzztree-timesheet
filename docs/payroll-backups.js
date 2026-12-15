@@ -17,7 +17,7 @@ function status(){
 function snapshot(kind){
  if(!PERIOD)throw Error("Load a payroll run before downloading its backup.");
  const s=status();
- return BackupCore.makeBackup({period:periodMeta(),state:st,roster:{emps:DATA.emps,standby:DATA.standby},
+ return BackupCore.makeBackup({period:clone(periodMeta()),state:clone(st),roster:clone({emps:DATA.emps,standby:DATA.standby}),
   source:{kind:kind||"download",sync:s.ready?"cloud-confirmed":cloudConflict?"conflict":cloudPending?"device-pending":"unconfirmed",serverVersion:remoteStamp||0}});
 }
 function download(value,name){
@@ -71,7 +71,7 @@ function summarise(host,choice){
  if(choice.source&&choice.source.sync)host.appendChild(node("p","Status when downloaded: "+choice.source.sync+". This records save status, not payroll approval.","backup-note"));
 }
 function renderComparison(host,before,after,beforeLabel,afterLabel){
- const diff=BackupCore.compareStates(before,after),a=beforeLabel||"Open run",b=afterLabel||"Backup";
+ const diff=BackupCore.compareStates(clone(before),clone(after)),a=beforeLabel||"Open run",b=afterLabel||"Backup";
  host.replaceChildren();
  host.appendChild(node("h3",a+" compared with "+b));
  if(diff.sameContent){host.appendChild(node("p","The payroll contents match. No replacement is needed."));return diff}
